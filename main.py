@@ -18,10 +18,14 @@ from datetime import datetime
 from pathlib import Path
 
 import webview
+from webview import FileDialog
 from webview.dom import DOMEventHandler
 
 from core import image as image_engine
 from core import video as video_engine
+
+VIDEO_EXTS = video_engine.SUPPORTED_VIDEO_EXTENSIONS
+IMAGE_EXTS = image_engine.SUPPORTED_IMAGE_EXTENSIONS
 
 APP_NAME = "ByteFit"
 APP_VERSION = "1.0"
@@ -119,21 +123,77 @@ class JsApi:
                 return None
         return self._logo_data_url
 
-    # ------------------------------------------------------------- actions
+    # ------------------------------------------------ compression (moteur)
 
-    def pick_file(self) -> str | None:
-        """Ouvre la boîte de dialogue native de sélection de fichier."""
+    @staticmethod
+    def _compress_one(path: Path, target: float, status):
+        """Compresse un seul fichier via le moteur vidéo ou image."""
+        if path.suffix.lower() in VIDEO_EXTS:
+            return video_engine.compress_video(path, target, status)
+        result = image_engine.compress_image(path, target)
+        status("Terminé.")
+        return result
+
+    @staticmethod
+    def _record_history(path: Path, result, original_mb: float) -> None:
+        """Ajoute une entrée d'historique pour une compression réussie."""
+        final_mb = round(result.final_size_mb, 2)
+        saved_percent = (
+            round((1 - result.final_size_mb / original_mb) * 100, 1)
+            if original_mb > 0
+            else 0.0
+        )
+        entry = {
+            "id": uuid.uuid4().hex,
+            "filename": result.output_path.name,
+            "original_path": os.path.abspath(str(path)),
+            "output_path": os.path.abspath(str(result.output_path)),
+            "original_size_mb": round(original_mb, 2),
+            "compressed_size_mb": final_mb,
+            "saved_percent": saved_percent,
+            "date": datetime.now().strftime("%d/%m/%Y %H:%M"),
+        }
+        history = _load_history()
+        history.insert(0, entry)  # plus récent en tête de liste
+        _save_history(history)
+
+    def _item_status(self, message: str) -> None:
+        self._eval(f"window.__bfStatus && window.__bfStatus({self._js_str(message)})")
+
+    def _batch_item(self, path: str, status: str) -> None:
+        self._eval(
+            "window.__bfBatchItem && window.__bfBatchItem("
+            f"{self._js_str(path)}, {self._js_str(status)})"
+        )
+
+    # ------------------------------------------------------- sélection
+
+    def pick_files(self) -> list[str]:
+        """Boîte de dialogue native : sélection multiple de fichiers."""
         if self.window is None:
-            return None
+            return []
         file_types = (
             "Fichiers supportés (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.jpg;*.jpeg;*.png;*.webp)",
         )
         try:
             result = self.window.create_file_dialog(
-                webview.OPEN_DIALOG,
+                FileDialog.OPEN,
                 directory=str(Path.home()),
-                allow_multiple=False,
+                allow_multiple=True,
                 file_types=file_types,
+            )
+        except Exception:  # noqa: BLE001
+            result = None
+        return list(result) if result else []
+
+    def pick_folder(self) -> str | None:
+        """Boîte de dialogue native : sélection d'un dossier."""
+        if self.window is None:
+            return None
+        try:
+            result = self.window.create_file_dialog(
+                FileDialog.FOLDER,
+                directory=str(Path.home()),
             )
         except Exception:  # noqa: BLE001
             result = None
@@ -141,18 +201,47 @@ class JsApi:
             return result[0]
         return None
 
-    def compress(self, file_path: str, target_mb: float) -> dict:
-        """Lance la compression dans un thread et notifie le JS en direct."""
-        path = Path(file_path)
-        suffix = path.suffix.lower()
+    @staticmethod
+    def _queue_entry(path: Path) -> dict:
+        return {
+            "path": str(path),
+            "name": path.name,
+            "size_mb": round(path.stat().st_size / (1024 * 1024), 2),
+        }
 
+    def expand_paths(self, paths: list[str]) -> list[dict]:
+        """Valide et développe une liste de chemins : les dossiers sont
+        parcourus récursivement pour trouver les fichiers supportés."""
+        entries: list[dict] = []
+        for raw in paths or []:
+            p = Path(raw)
+            if p.is_dir():
+                try:
+                    children = sorted(p.rglob("*"))
+                except OSError:
+                    continue
+                for f in children:
+                    if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS:
+                        try:
+                            entries.append(self._queue_entry(f))
+                        except OSError:
+                            continue
+            elif p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS:
+                try:
+                    entries.append(self._queue_entry(p))
+                except OSError:
+                    continue
+        return entries
+
+    # ------------------------------------------------------------- actions
+
+    def compress(self, file_path: str, target_mb: float) -> dict:
+        """Lance la compression d'un seul fichier (API conservée)."""
+        path = Path(file_path)
         if not path.is_file():
             return {"ok": False, "error": "Fichier introuvable."}
-        if suffix not in SUPPORTED_EXTENSIONS:
-            return {
-                "ok": False,
-                "error": f"Format non supporté : {suffix}",
-            }
+        if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+            return {"ok": False, "error": f"Format non supporté : {path.suffix}"}
         try:
             target = float(target_mb)
         except (TypeError, ValueError):
@@ -160,61 +249,28 @@ class JsApi:
         if target <= 0:
             return {"ok": False, "error": "La taille cible doit être > 0 Mo."}
 
-        original_mb = path.stat().st_size / (1024 * 1024)
-        is_video = suffix in video_engine.SUPPORTED_VIDEO_EXTENSIONS
-
-        def status(message: str) -> None:
-            self._eval(f"window.__bfStatus && window.__bfStatus({self._js_str(message)})")
-
         def worker() -> None:
             try:
-                if is_video:
-                    result = video_engine.compress_video(path, target, status)
-                else:
-                    result = image_engine.compress_image(path, target)
-                    status("Terminé.")
-            except Exception as exc:  # noqa: BLE001 — affiché dans l'UI
+                result = self._compress_one(path, target, self._item_status)
+            except Exception as exc:  # noqa: BLE001
                 self._eval(
                     "window.__bfError && window.__bfError("
                     f"{self._js_str(str(exc))})"
                 )
                 return
-
             if getattr(result, "skipped", False):
                 self._eval(
                     "window.__bfSkipped && window.__bfSkipped("
                     f"{self._js_str(result.message)})"
                 )
                 return
-
-            final_mb = round(result.final_size_mb, 2)
-            saved_percent = (
-                round((1 - result.final_size_mb / original_mb) * 100, 1)
-                if original_mb > 0
-                else 0.0
-            )
-            entry = {
-                "id": uuid.uuid4().hex,
-                "filename": result.output_path.name,
-                "original_path": os.path.abspath(str(path)),
-                "output_path": os.path.abspath(str(result.output_path)),
-                "original_size_mb": round(original_mb, 2),
-                "compressed_size_mb": final_mb,
-                "saved_percent": saved_percent,
-                "date": datetime.now().strftime("%d/%m/%Y %H:%M"),
-            }
-            history = _load_history()
-            history.insert(0, entry)  # plus récent en tête de liste
-            _save_history(history)
-
+            self._record_history(path, result, path.stat().st_size / (1024 * 1024))
             self._eval(
                 "window.__bfDone && window.__bfDone("
                 + json.dumps(
                     {
                         "file": path.name,
-                        "original_mb": round(original_mb, 2),
                         "final_mb": round(result.final_size_mb, 2),
-                        "target_mb": target,
                         "output_path": str(result.output_path),
                         "message": result.message,
                     },
@@ -226,27 +282,71 @@ class JsApi:
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True}
 
-    def handle_dropped_file(self, file_path: str) -> None:
-        """Reçoit un fichier déposé sur la fenêtre (chemin natif Windows)."""
-        path = Path(file_path)
-        if not path.is_file():
-            return
-        if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+    def compress_batch(self, paths: list[str], target_mb: float) -> dict:
+        """Compression séquentielle de plusieurs fichiers (file d'attente)."""
+        valid = [str(p) for p in (paths or []) if p]
+        if not valid:
+            return {"ok": False, "error": "La file d'attente est vide."}
+        try:
+            target = float(target_mb)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Taille cible invalide."}
+        if target <= 0:
+            return {"ok": False, "error": "La taille cible doit être > 0 Mo."}
+
+        def worker() -> None:
+            total = len(valid)
+            done = 0
+            errors = 0
+            for index, raw in enumerate(valid):
+                path = Path(raw)
+                name = path.name
+                self._eval(
+                    "window.__bfBatchProgress && window.__bfBatchProgress("
+                    f"{index + 1}, {total}, {self._js_str(name)})"
+                )
+                self._batch_item(str(path), "Compression...")
+                try:
+                    original_mb = path.stat().st_size / (1024 * 1024)
+                    result = self._compress_one(path, target, self._item_status)
+                    if getattr(result, "skipped", False):
+                        self._batch_item(str(path), "Terminé (déjà sous la cible)")
+                        done += 1
+                    else:
+                        self._record_history(path, result, original_mb)
+                        self._batch_item(
+                            str(path), f"Terminé : {result.final_size_mb:.2f} Mo"
+                        )
+                        done += 1
+                except Exception as exc:  # noqa: BLE001 — un fichier en échec ne bloque pas le lot
+                    errors += 1
+                    self._batch_item(str(path), "Erreur")
+                    self._eval(
+                        "window.__bfBatchItemError && window.__bfBatchItemError("
+                        f"{self._js_str(str(path))}, {self._js_str(str(exc)[:300])})"
+                    )
             self._eval(
-                "window.__bfStatus && window.__bfStatus("
-                + self._js_str(f"Format non supporté : {path.suffix}")
+                "window.__bfBatchDone && window.__bfBatchDone("
+                + json.dumps({"done": done, "errors": errors, "total": total})
                 + ")"
             )
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
+
+    def handle_dropped_file(self, file_path: str) -> None:
+        """Reçoit un fichier déposé sur la fenêtre (chemin natif Windows)."""
+        self.handle_dropped_paths([file_path])
+
+    def handle_dropped_paths(self, paths: list[str]) -> None:
+        """Reçoit plusieurs fichiers/dossiers déposés sur la fenêtre."""
+        entries = self.expand_paths(paths)
+        if not entries:
+            self._item_status("Aucun fichier supporté dans le dépôt.")
             return
-        size_mb = path.stat().st_size / (1024 * 1024)
-        payload = {
-            "path": str(path),
-            "name": path.name,
-            "size_mb": round(size_mb, 2),
-        }
         self._eval(
-            "window.__bfDrop && window.__bfDrop("
-            + json.dumps(payload, ensure_ascii=False)
+            "window.__bfAddItems && window.__bfAddItems("
+            + json.dumps(entries, ensure_ascii=False)
             + ")"
         )
 
@@ -397,16 +497,13 @@ def main() -> None:
     def on_window_loaded() -> None:
         def on_drop(event) -> None:
             files = (event.get("dataTransfer") or {}).get("files") or []
-            full_path = next(
-                (
-                    f.get("pywebviewFullPath")
-                    for f in files
-                    if f.get("pywebviewFullPath")
-                ),
-                None,
-            )
-            if full_path:
-                api.handle_dropped_file(full_path)
+            paths = [
+                f["pywebviewFullPath"]
+                for f in files
+                if f.get("pywebviewFullPath")
+            ]
+            if paths:
+                api.handle_dropped_paths(paths)
 
         window.dom.document.events.drop += DOMEventHandler(
             on_drop, prevent_default=True, stop_propagation=True
