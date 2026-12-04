@@ -35,7 +35,6 @@ IMAGE_EXTS = image_engine.SUPPORTED_IMAGE_EXTENSIONS
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 APP_NAME = "ByteFit"
-APP_VERSION = "1.0"
 WINDOW_WIDTH = 920
 WINDOW_HEIGHT = 660
 
@@ -566,7 +565,7 @@ def main() -> None:
     index_path = resource_path("ui/index.html")
 
     window = webview.create_window(
-        f"{APP_NAME} v{APP_VERSION}",
+        APP_NAME,
         url=str(index_path),
         js_api=api,
         width=WINDOW_WIDTH,
