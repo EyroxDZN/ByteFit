@@ -55,7 +55,7 @@
     display: flex; align-items: center; gap: 10px;
     font-weight: 700; font-size: 15px; letter-spacing: 0.3px;
   }
-  .brand img { width: 26px; height: 26px; border-radius: 6px; }
+  .brand img { width: 22px; height: 22px; border-radius: 5px; object-fit: contain; }
 
   .tabs {
     position: absolute; left: 50%; transform: translateX(-50%);
@@ -278,7 +278,16 @@
   .compare-loading, .cmp-err { text-align: center; padding: 46px 0; font-size: 14px; }
   .compare-loading { color: var(--muted); }
   .cmp-err { color: var(--danger); }
-  .compare-actions { display: flex; justify-content: center; }
+  .compare-actions { display: flex; justify-content: center; gap: 10px; }
+  .confirm-box { width: min(420px, 90vw); text-align: center; }
+  .confirm-text { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .btn-danger {
+    border: none; border-radius: 10px;
+    background: #E81123; color: #fff;
+    padding: 9px 20px; font: inherit; font-size: 13px; font-weight: 700;
+    cursor: pointer; transition: opacity .15s;
+  }
+  .btn-danger:hover { opacity: .88; }
 
   .footer-note {
     margin-top: auto; padding-top: 22px;
@@ -337,7 +346,7 @@
 
 <header class="titlebar pywebview-drag-region">
   <div class="brand pywebview-drag-region">
-    <img id="brand-logo" alt="ByteFit" style="display:none" onerror="this.style.display='none'">
+    <img id="brand-logo" alt="ByteFit" style="width:22px;height:22px;border-radius:5px;object-fit:contain;display:none">
     <span>ByteFit</span>
   </div>
 
@@ -440,23 +449,26 @@
   </div>
 </div>
 
+<!-- ==================== MODALE CONFIRMATION ==================== -->
+<div class="modal-overlay" id="confirm-modal" style="background: rgba(0,0,0,.72)">
+  <div class="compare-box confirm-box">
+    <div class="compare-title">Vider l'historique ?</div>
+    <p class="confirm-text">La liste sera effacée de ByteFit, mais vos fichiers compressés resteront intacts sur votre PC.</p>
+    <div class="compare-actions">
+      <button class="btn-secondary" id="btn-confirm-cancel">Annuler</button>
+      <button class="btn-danger" id="btn-confirm-ok">Tout vider</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (function () {
   "use strict";
 
   const api = () => window.pywebview.api;
 
-  // Logo : data URL Base64 injectée par Python (fonctionne à l'identique
-  // avec `python main.py` et dans l'exe PyInstaller). Fallback sur l'URL
-  // fichier si le Base64 est indisponible.
-  (async () => {
-    try {
-      const logo = document.getElementById("brand-logo");
-      const dataUrl = await api().logo_data_url();
-      logo.src = dataUrl || await api().asset_url("assets/logo.png");
-      logo.style.display = "block";
-    } catch (e) { /* logo optionnel */ }
-  })();
+  // Le logo est injecté en Base64 par Python au chargement de la fenêtre
+  // (window.events.loaded → evaluate_js sur #brand-logo).
 
   // ---------------- État UI ----------------
   let queue = [];            // [{path, name, size_mb, status}]
@@ -732,10 +744,24 @@
     });
   }
 
-  $("btn-clear-history").addEventListener("click", async () => {
-    if (confirm("Effacer tout l'historique ?")) {
-      await api().clear_history();
-      loadHistory();
+  // ---------------- Modale de confirmation ----------------
+  const confirmModal = $("confirm-modal");
+  function openConfirm() { confirmModal.classList.add("visible"); }
+  function closeConfirm() { confirmModal.classList.remove("visible"); }
+  $("btn-clear-history").addEventListener("click", openConfirm);
+  $("btn-confirm-cancel").addEventListener("click", closeConfirm);
+  confirmModal.addEventListener("click", (e) => {
+    if (e.target === confirmModal) closeConfirm();
+  });
+  $("btn-confirm-ok").addEventListener("click", async () => {
+    closeConfirm();
+    await api().clear_history();
+    loadHistory();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeConfirm();
+      closeCompare();
     }
   });
 

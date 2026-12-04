@@ -583,6 +583,22 @@ def main() -> None:
     # ['pywebviewFullPath']. Sans ce handler, WebView2 ouvrirait le fichier
     # dans la fenêtre au lieu de le déposer.
     def on_window_loaded() -> None:
+        # Logo : lecture + encodage Base64 côté Python, injection directe
+        # dans #brand-logo (fonctionne aussi dans l'exe PyInstaller).
+        try:
+            logo = resource_path("assets/logo.png")
+            data_url = (
+                "data:image/png;base64,"
+                + base64.b64encode(logo.read_bytes()).decode("ascii")
+            )
+            window.evaluate_js(
+                "var l=document.getElementById('brand-logo');"
+                f"l.src={json.dumps(data_url)};"
+                "l.style.display='block';"
+            )
+        except Exception:  # noqa: BLE001 — logo optionnel
+            pass
+
         def on_drop(event) -> None:
             files = (event.get("dataTransfer") or {}).get("files") or []
             paths = [
