@@ -10,8 +10,10 @@ from __future__ import annotations
 import base64
 import json
 import os
+import subprocess
 import sys
 import threading
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -30,8 +32,10 @@ SUPPORTED_EXTENSIONS = (
     video_engine.SUPPORTED_VIDEO_EXTENSIONS | image_engine.SUPPORTED_IMAGE_EXTENSIONS
 )
 
-# Historique local des compressions (compatible exe PyInstaller)
-_HISTORY_DIR = Path(os.environ.get("APPDATA", Path.home())) / "ByteFit"
+# Historique local des compressions — %LOCALAPPDATA%\ByteFit\history.json
+# (créé automatiquement ; n'encombre ni le projet ni le dépôt Git)
+_LOCAL_APPDATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+_HISTORY_DIR = _LOCAL_APPDATA / "ByteFit"
 HISTORY_FILE = _HISTORY_DIR / "history.json"
 
 
@@ -39,6 +43,26 @@ def resource_path(relative: str) -> Path:
     """Chemin vers une ressource, compatible PyInstaller (sys._MEIPASS)."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     return base / relative
+
+
+def _find_compressed_sibling(original_path: str) -> str | None:
+    """Cherche dans le dossier d'origine un fichier ``<stem>*compress*.ext``
+    (ex. ``video_compressed.mp4``) quand ``output_path`` a été déplacé."""
+    try:
+        folder = os.path.dirname(os.path.abspath(original_path))
+        stem = os.path.splitext(os.path.basename(original_path))[0].lower()
+        for name in sorted(os.listdir(folder)):
+            low = name.lower()
+            candidate = os.path.join(folder, name)
+            if (
+                low.startswith(stem)
+                and "compress" in low
+                and os.path.isfile(candidate)
+            ):
+                return candidate
+    except OSError:
+        return None
+    return None
 
 
 def _load_history() -> list[dict]:
@@ -163,17 +187,24 @@ class JsApi:
                 )
                 return
 
+            final_mb = round(result.final_size_mb, 2)
+            saved_percent = (
+                round((1 - result.final_size_mb / original_mb) * 100, 1)
+                if original_mb > 0
+                else 0.0
+            )
             entry = {
-                "name": path.name,
-                "original_mb": round(original_mb, 2),
-                "final_mb": round(result.final_size_mb, 2),
-                "target_mb": target,
-                "kind": "vidéo" if is_video else "image",
-                "path": str(result.output_path),
-                "date": datetime.now().isoformat(timespec="seconds"),
+                "id": uuid.uuid4().hex,
+                "filename": result.output_path.name,
+                "original_path": os.path.abspath(str(path)),
+                "output_path": os.path.abspath(str(result.output_path)),
+                "original_size_mb": round(original_mb, 2),
+                "compressed_size_mb": final_mb,
+                "saved_percent": saved_percent,
+                "date": datetime.now().strftime("%d/%m/%Y %H:%M"),
             }
             history = _load_history()
-            history.append(entry)
+            history.insert(0, entry)  # plus récent en tête de liste
             _save_history(history)
 
             self._eval(
@@ -220,9 +251,13 @@ class JsApi:
         )
 
     def open_folder(self, path: str) -> None:
-        """Ouvre l'explorateur de fichiers sur le dossier du résultat."""
+        """Ouvre l'emplacement du fichier : s'il s'agit d'un fichier,
+        l'explorateur l'ouvre avec le fichier sélectionné."""
         try:
             target = Path(path)
+            if target.is_file():
+                self.reveal_file(str(target))
+                return
             folder = target if target.is_dir() else target.parent
             if os.name == "nt":
                 os.startfile(str(folder))  # noqa: S606
@@ -242,9 +277,76 @@ class JsApi:
         except OSError:
             pass
 
+    def open_file(self, path: str) -> None:
+        """Ouvre le fichier compressé avec l'application associée."""
+        try:
+            target = Path(path)
+            if target.is_file() and os.name == "nt":
+                os.startfile(str(target))  # noqa: S606
+        except OSError:
+            pass
+
+    def reveal_file(self, path: str) -> None:
+        """Sélectionne le fichier dans l'explorateur (explorer /select)."""
+        try:
+            target = str(Path(path))
+            if os.name == "nt":
+                subprocess.Popen(  # noqa: S603
+                    ["explorer", f"/select,{target}"],
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+            else:
+                # Sélection impossible hors Windows : on ouvre le dossier parent
+                folder = Path(path).parent
+                opener = "open" if sys.platform == "darwin" else "xdg-open"
+                subprocess.Popen(  # noqa: S603
+                    [opener, str(folder)],
+                    creationflags=0,
+                )
+        except OSError:
+            pass
+
+    def reveal_output(self, original_path: str, output_path: str) -> None:
+        """Bouton « Dossier » de l'historique : ouvre l'explorateur sur le
+        dossier du fichier compressé avec le fichier sélectionné.
+
+        Si ``output_path`` n'existe plus, on cherche un fichier
+        ``<stem>*compress*`` dans le dossier du fichier d'origine.
+        """
+        target = None
+        if output_path and os.path.isfile(output_path):
+            target = output_path
+        elif original_path:
+            target = _find_compressed_sibling(original_path)
+
+        if not target:
+            # Dernier recours : ouvrir le dossier d'origine
+            if original_path:
+                self.open_folder(os.path.dirname(os.path.abspath(original_path)))
+            return
+
+        target = os.path.abspath(os.path.normpath(target))
+        if os.name == "nt":
+            # Chaîne unique sans espace après la virgule : /select,"<chemin>"
+            subprocess.Popen(f'explorer /select,"{target}"')  # noqa: S603,S607
+        else:
+            self.open_folder(target)
+
     def get_history(self) -> list[dict]:
-        """Historique des compressions, plus récentes en premier."""
-        return list(reversed(_load_history()))
+        """Historique des compressions, plus récentes en premier.
+
+        Ajoute un flag ``exists`` pour que l'UI désactive les actions
+        quand le fichier a été déplacé ou supprimé.
+        """
+        items = _load_history()
+        for item in items:
+            output = item.get("output_path") or item.get("path")
+            original = item.get("original_path") or ""
+            item["exists"] = bool(
+                (output and Path(output).is_file())
+                or (original and _find_compressed_sibling(original))
+            )
+        return items
 
     def clear_history(self) -> None:
         try:

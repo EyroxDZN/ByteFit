@@ -203,9 +203,11 @@
   }
 
   /* ---------- Historique ---------- */
-  .history-head { display: flex; align-items: center; justify-content: space-between;
-    width: 100%; max-width: 680px; margin-bottom: 18px; }
+  .history-head { display: flex; align-items: flex-end; justify-content: space-between;
+    width: 100%; max-width: 680px; margin-bottom: 14px; }
   .history-head h2 { font-size: 20px; font-weight: 700; }
+  .history-summary { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .history-summary strong { color: var(--ok); font-weight: 700; }
   .history-list { width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 10px; }
   .history-item {
     display: flex; align-items: center; gap: 14px;
@@ -220,10 +222,31 @@
   }
   .history-item .h-info { flex: 1; min-width: 0; }
   .history-item .h-name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .history-item .h-meta { color: var(--muted); font-size: 12px; margin-top: 3px; }
-  .history-item .h-sizes { text-align: right; font-size: 13px; white-space: nowrap; }
-  .history-item .h-sizes .before { color: var(--muted); text-decoration: line-through; }
-  .history-item .h-sizes .after { color: var(--ok); font-weight: 700; }
+  .history-item .h-sizes { font-size: 13px; margin-top: 3px; color: var(--muted); }
+  .history-item .h-sizes .before { text-decoration: line-through; }
+  .history-item .h-sizes .arrow { margin: 0 6px; color: #3A4152; }
+  .history-item .h-sizes .after { color: var(--text); font-weight: 600; }
+  .history-item .h-meta { color: #565D70; font-size: 11px; margin-top: 3px; }
+  .history-item .h-badge {
+    flex-shrink: 0;
+    background: rgba(52,211,153,.12); color: var(--ok);
+    border: 1px solid rgba(52,211,153,.3);
+    font-size: 12px; font-weight: 700;
+    padding: 4px 10px; border-radius: 99px; white-space: nowrap;
+  }
+  .history-item .h-badge.missing {
+    background: rgba(138,144,163,.08); color: var(--muted);
+    border-color: var(--border); font-weight: 600;
+  }
+  .history-item .h-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .h-btn {
+    border: 1px solid var(--border); border-radius: 8px;
+    background: #0E1015; color: var(--text);
+    padding: 6px 12px; font: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: border-color .15s;
+  }
+  .h-btn:hover:not(:disabled) { border-color: var(--accent1); }
+  .h-btn:disabled { opacity: .4; cursor: not-allowed; }
   .empty-state { color: var(--muted); text-align: center; padding: 60px 0; font-size: 14px; }
 </style>
 </head>
@@ -231,7 +254,7 @@
 
 <header class="titlebar pywebview-drag-region">
   <div class="brand pywebview-drag-region">
-    <img id="brand-logo" src="../assets/logo.png" alt="ByteFit" style="display:none" onerror="this.style.display='none'">
+    <img id="brand-logo" alt="ByteFit" style="display:none" onerror="this.style.display='none'">
     <span>ByteFit</span>
   </div>
 
@@ -294,8 +317,11 @@
   <!-- ==================== ONGLET HISTORIQUE ==================== -->
   <section class="page" id="page-history">
     <div class="history-head">
-      <h2>Historique</h2>
-      <button class="btn-secondary" id="btn-clear-history">Effacer</button>
+      <div>
+        <h2>Historique</h2>
+        <div class="history-summary" id="history-summary"></div>
+      </div>
+      <button class="btn-secondary" id="btn-clear-history">Vider l'historique</button>
     </div>
     <div class="history-list" id="history-list"></div>
   </section>
@@ -457,34 +483,67 @@
   };
 
   $("btn-open-folder").addEventListener("click", () => {
-    if (lastOutputPath) api().open_folder(lastOutputPath);
+    // reveal_file → explorer /select : ouvre le dossier AVEC le fichier sélectionné
+    if (lastOutputPath) api().reveal_file(lastOutputPath);
   });
 
   // ---------------- Historique ----------------
+  function fmtSize(mb) {
+    if (mb >= 1024) return (mb / 1024).toFixed(2) + " Go";
+    return mb.toFixed(2) + " Mo";
+  }
+
   async function loadHistory() {
     const items = await api().get_history();
     const list = $("history-list");
+    const summary = $("history-summary");
     list.innerHTML = "";
+
+    const totalSaved = (items || []).reduce(
+      (acc, h) => acc + Math.max(0, (h.original_size_mb || 0) - (h.compressed_size_mb || 0)), 0
+    );
+    summary.innerHTML = items && items.length
+      ? `<strong>${fmtSize(totalSaved)}</strong> économisés au total`
+      : "";
+
     if (!items || !items.length) {
       list.innerHTML = '<div class="empty-state">Aucune compression enregistrée pour le moment.</div>';
       return;
     }
     items.forEach((h) => {
+      const name = h.filename || h.name || "fichier";
+      const orig = h.original_size_mb ?? h.original_mb ?? 0;
+      const fin = h.compressed_size_mb ?? h.final_mb ?? 0;
+      const saved = h.saved_percent ?? (orig > 0 ? Math.round((1 - fin / orig) * 100) : 0);
+      const exists = h.exists !== false; // compat anciennes entrées sans flag
+      const outPath = h.output_path || h.path || "";
+
+      const ext = (name.split(".").pop() || "").toLowerCase();
+      const isVideo = ["mp4", "mov", "mkv", "avi", "webm"].includes(ext) || h.kind === "vidéo";
       const div = document.createElement("div");
       div.className = "history-item";
       div.innerHTML = `
-        <div class="h-icon">${h.kind === "vidéo" ? "VID" : "IMG"}</div>
+        <div class="h-icon">${isVideo ? "VID" : "IMG"}</div>
         <div class="h-info">
-          <div class="h-name" title="${h.path}">${h.name}</div>
-          <div class="h-meta">${h.date.replace("T", " ")} — cible ${h.target_mb} Mo</div>
+          <div class="h-name" title="${name}">${name}</div>
+          <div class="h-sizes">
+            <span class="before">${orig.toFixed(2)} Mo</span>
+            <span class="arrow">→</span>
+            <span class="after">${fin.toFixed(2)} Mo</span>
+          </div>
+          <div class="h-meta">${h.date || ""}</div>
         </div>
-        <div class="h-sizes">
-          <div class="before">${h.original_mb} Mo</div>
-          <div class="after">${h.final_mb} Mo</div>
+        <div class="h-badge ${exists ? "" : "missing"}">
+          ${exists ? "-" + saved + "%" : "Fichier introuvable"}
+        </div>
+        <div class="h-actions">
+          <button class="h-btn" data-act="open" ${exists ? "" : "disabled"}>Ouvrir</button>
+          <button class="h-btn" data-act="folder" ${exists ? "" : "disabled"}>Dossier</button>
         </div>`;
-      div.style.cursor = "pointer";
-      div.title = "Cliquer pour ouvrir le dossier";
-      div.addEventListener("click", () => api().open_folder(h.path));
+      div.querySelector('[data-act="open"]').addEventListener("click", () => api().open_file(outPath));
+      div.querySelector('[data-act="folder"]').addEventListener("click", () =>
+        api().reveal_output(h.original_path || "", outPath)
+      );
       list.appendChild(div);
     });
   }
