@@ -8,14 +8,18 @@ n'expose qu'une API JavaScript (``window.pywebview.api``) consommée par
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
+
+from PIL import Image
 
 import webview
 from webview import FileDialog
@@ -23,9 +27,12 @@ from webview.dom import DOMEventHandler
 
 from core import image as image_engine
 from core import video as video_engine
+from utils.ffmpeg_helper import find_ffmpeg, find_ffprobe
 
 VIDEO_EXTS = video_engine.SUPPORTED_VIDEO_EXTENSIONS
 IMAGE_EXTS = image_engine.SUPPORTED_IMAGE_EXTENSIONS
+
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 APP_NAME = "ByteFit"
 APP_VERSION = "1.0"
@@ -160,10 +167,11 @@ class JsApi:
     def _item_status(self, message: str) -> None:
         self._eval(f"window.__bfStatus && window.__bfStatus({self._js_str(message)})")
 
-    def _batch_item(self, path: str, status: str) -> None:
+    def _batch_item(self, path: str, status: str, output_path: str | None = None) -> None:
         self._eval(
             "window.__bfBatchItem && window.__bfBatchItem("
-            f"{self._js_str(path)}, {self._js_str(status)})"
+            f"{self._js_str(path)}, {self._js_str(status)}, "
+            f"{self._js_str(output_path) if output_path else 'null'})"
         )
 
     # ------------------------------------------------------- sélection
@@ -315,7 +323,9 @@ class JsApi:
                     else:
                         self._record_history(path, result, original_mb)
                         self._batch_item(
-                            str(path), f"Terminé : {result.final_size_mb:.2f} Mo"
+                            str(path),
+                            f"Terminé : {result.final_size_mb:.2f} Mo",
+                            str(result.output_path),
                         )
                         done += 1
                 except Exception as exc:  # noqa: BLE001 — un fichier en échec ne bloque pas le lot
@@ -432,6 +442,81 @@ class JsApi:
         else:
             self.open_folder(target)
 
+    # ---------------------------------------------------- comparateur
+
+    @staticmethod
+    def _preview_dataurl(image_path: Path, max_width: int = 900) -> str:
+        """Image → JPEG Base64, largeur max ``max_width`` px."""
+        with Image.open(image_path) as im:
+            img = im.copy()
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+        if img.width > max_width:
+            ratio = max_width / img.width
+            img = img.resize(
+                (max_width, max(1, int(img.height * ratio))),
+                Image.Resampling.LANCZOS,
+            )
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=85)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+    @staticmethod
+    def _extract_video_frame(video_path: Path, ffmpeg: str, tmp_dir: Path, tag: str) -> Path:
+        """Extrait 1 frame (1 s, ou 20 % si vidéo très courte) en JPEG."""
+        ffprobe = find_ffprobe()
+        seek = 1.0
+        if ffprobe:
+            try:
+                duration = video_engine.get_duration_seconds(video_path, ffprobe)
+                if duration < 5:
+                    seek = max(0.1, duration * 0.2)
+            except Exception:  # noqa: BLE001 — on garde 1 s par défaut
+                pass
+        out = tmp_dir / f"{tag}_{video_path.stem}.jpg"
+        cmd = [
+            ffmpeg, "-y",
+            "-ss", f"{seek:.2f}",
+            "-i", str(video_path),
+            "-frames:v", "1", "-q:v", "3",
+            str(out),
+        ]
+        subprocess.run(cmd, capture_output=True, creationflags=NO_WINDOW)
+        if not out.exists() or out.stat().st_size == 0:
+            raise RuntimeError("Impossible d'extraire une image de la vidéo.")
+        return out
+
+    def get_comparison_preview(self, original_path: str, compressed_path: str) -> dict:
+        """Retourne les aperçus JPEG Base64 original/compressé pour le
+        comparateur Avant/Après. Appelé uniquement au clic sur « Comparer »."""
+        try:
+            orig = Path(original_path)
+            comp = Path(compressed_path)
+            if not orig.is_file() or not comp.is_file():
+                return {"error": "Fichier introuvable."}
+
+            suffix = orig.suffix.lower()
+            if suffix in IMAGE_EXTS:
+                return {
+                    "original": self._preview_dataurl(orig),
+                    "compressed": self._preview_dataurl(comp),
+                }
+            if suffix in VIDEO_EXTS:
+                ffmpeg = find_ffmpeg()
+                if not ffmpeg:
+                    return {"error": "ffmpeg introuvable."}
+                with tempfile.TemporaryDirectory(prefix="bytefit_prev_") as td:
+                    tmp = Path(td)
+                    frame_orig = self._extract_video_frame(orig, ffmpeg, tmp, "orig")
+                    frame_comp = self._extract_video_frame(comp, ffmpeg, tmp, "comp")
+                    return {
+                        "original": self._preview_dataurl(frame_orig),
+                        "compressed": self._preview_dataurl(frame_comp),
+                    }
+            return {"error": f"Format non supporté : {suffix}"}
+        except Exception as exc:  # noqa: BLE001 — message affiché dans la modale
+            return {"error": str(exc)}
+
     def get_history(self) -> list[dict]:
         """Historique des compressions, plus récentes en premier.
 
@@ -440,12 +525,15 @@ class JsApi:
         """
         items = _load_history()
         for item in items:
-            output = item.get("output_path") or item.get("path")
             original = item.get("original_path") or ""
-            item["exists"] = bool(
-                (output and Path(output).is_file())
-                or (original and _find_compressed_sibling(original))
-            )
+            output = item.get("output_path") or item.get("path") or ""
+            resolved = None
+            if output and Path(output).is_file():
+                resolved = output
+            elif original:
+                resolved = _find_compressed_sibling(original)
+            item["resolved_output"] = resolved
+            item["exists"] = bool(resolved)
         return items
 
     def clear_history(self) -> None:

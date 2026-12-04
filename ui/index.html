@@ -223,6 +223,63 @@
   .q-remove:disabled { opacity: .3; cursor: not-allowed; }
   .batch-text { color: var(--muted); font-size: 12px; }
 
+  /* ---------- Modale comparateur Avant/Après ---------- */
+  .modal-overlay {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(5,6,9,.78);
+    display: none; align-items: center; justify-content: center;
+  }
+  .modal-overlay.visible { display: flex; }
+  .compare-box {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 20px;
+    width: min(880px, 92vw);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .compare-title { font-weight: 700; font-size: 15px; text-align: center; }
+  .compare-container {
+    position: relative; width: 100%;
+    border-radius: 12px; overflow: hidden;
+    border: 1px solid var(--border); background: #000;
+    user-select: none; --pos: 50%;
+  }
+  .compare-container img { display: block; width: 100%; height: auto; }
+  #cmp-compressed { position: relative; }
+  #cmp-original {
+    position: absolute; top: 0; left: 0; width: 100%;
+    clip-path: inset(0 calc(100% - var(--pos)) 0 0);
+  }
+  .compare-line {
+    position: absolute; top: 0; bottom: 0; left: var(--pos);
+    width: 2px; transform: translateX(-1px); pointer-events: none;
+    background: linear-gradient(#ffffff, #22d3ee);
+  }
+  .compare-handle {
+    position: absolute; top: 50%; left: var(--pos);
+    width: 26px; height: 26px; border-radius: 50%;
+    background: #0E1015; border: 2px solid #22d3ee;
+    transform: translate(-50%, -50%); pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .compare-handle::after { content: "⇔"; color: #22d3ee; font-size: 12px; }
+  .cmp-badge {
+    position: absolute; top: 10px; z-index: 2;
+    font-size: 11px; font-weight: 700; padding: 4px 10px;
+    border-radius: 99px; pointer-events: none;
+    background: rgba(10,11,14,.75); border: 1px solid var(--border);
+  }
+  .cmp-badge.left { left: 10px; }
+  .cmp-badge.right { right: 10px; }
+  #compare-range {
+    position: absolute; inset: 0; z-index: 5;
+    width: 100%; height: 100%; margin: 0;
+    opacity: 0; cursor: ew-resize;
+  }
+  .compare-loading, .cmp-err { text-align: center; padding: 46px 0; font-size: 14px; }
+  .compare-loading { color: var(--muted); }
+  .cmp-err { color: var(--danger); }
+  .compare-actions { display: flex; justify-content: center; }
+
   .footer-note {
     margin-top: auto; padding-top: 22px;
     color: #565D70; font-size: 12px; text-align: center;
@@ -362,6 +419,27 @@
   </section>
 </main>
 
+<!-- ==================== MODALE COMPARATEUR ==================== -->
+<div class="modal-overlay" id="compare-modal">
+  <div class="compare-box">
+    <div class="compare-title">Comparaison Avant / Après</div>
+    <div class="compare-container" id="compare-container" style="display:none">
+      <img id="cmp-compressed" alt="Compressé">
+      <img id="cmp-original" alt="Original">
+      <div class="compare-line"></div>
+      <div class="compare-handle"></div>
+      <span class="cmp-badge left">Original</span>
+      <span class="cmp-badge right">Compressé</span>
+      <input type="range" id="compare-range" min="0" max="100" value="50">
+    </div>
+    <div class="compare-loading" id="compare-loading">Extraction des aperçus…</div>
+    <div class="cmp-err" id="compare-error" style="display:none"></div>
+    <div class="compare-actions">
+      <button class="btn-secondary" id="btn-close-compare">Fermer</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (function () {
   "use strict";
@@ -426,7 +504,10 @@
         <span class="q-name" title="${item.path}">${item.name}</span>
         <span class="q-size">${item.size_mb.toFixed(2)} Mo</span>
         <span class="q-status ${stClass}">${item.status}</span>
+        ${item.outputPath ? `<button class="h-btn qh-add" data-cmp title="Comparer avant/après">Comparer</button>` : ""}
         <button class="q-remove" ${busy ? "disabled" : ""} title="Retirer">✕</button>`;
+      const cmpBtn = div.querySelector("[data-cmp]");
+      if (cmpBtn) cmpBtn.addEventListener("click", () => openCompare(item.path, item.outputPath));
       div.querySelector(".q-remove").addEventListener("click", () => {
         if (busy) return;
         queue.splice(i, 1);
@@ -555,9 +636,13 @@
     $("progress-fill").style.width = `${Math.round(((i - 1) / total) * 100)}%`;
     $("batch-text").textContent = `Fichier ${i} / ${total} — ${name}`;
   };
-  window.__bfBatchItem = (path, status) => {
+  window.__bfBatchItem = (path, status, outputPath) => {
     const item = queue.find((q) => q.path === path);
-    if (item) { item.status = status; renderQueue(); }
+    if (item) {
+      item.status = status;
+      if (outputPath) item.outputPath = outputPath;
+      renderQueue();
+    }
   };
   window.__bfBatchItemError = (path, msg) => {
     const item = queue.find((q) => q.path === path);
@@ -632,10 +717,16 @@
         <div class="h-actions">
           <button class="h-btn" data-act="open" ${exists ? "" : "disabled"}>Ouvrir</button>
           <button class="h-btn" data-act="folder" ${exists ? "" : "disabled"}>Dossier</button>
+          ${exists && h.resolved_output && h.original_path
+            ? `<button class="h-btn" data-act="cmp">Comparer</button>` : ""}
         </div>`;
       div.querySelector('[data-act="open"]').addEventListener("click", () => api().open_file(outPath));
       div.querySelector('[data-act="folder"]').addEventListener("click", () =>
         api().reveal_output(h.original_path || "", outPath)
+      );
+      const cmpBtn = div.querySelector('[data-act="cmp"]');
+      if (cmpBtn) cmpBtn.addEventListener("click", () =>
+        openCompare(h.original_path, h.resolved_output)
       );
       list.appendChild(div);
     });
@@ -647,6 +738,44 @@
       loadHistory();
     }
   });
+
+  // ---------------- Comparateur Avant / Après ----------------
+  const compareModal = $("compare-modal");
+  const compareContainer = $("compare-container");
+  const compareRange = $("compare-range");
+
+  function setComparePos(pos) {
+    compareContainer.style.setProperty("--pos", pos + "%");
+    compareRange.value = pos;
+  }
+  compareRange.addEventListener("input", (e) => setComparePos(+e.target.value));
+
+  function closeCompare() { compareModal.classList.remove("visible"); }
+  $("btn-close-compare").addEventListener("click", closeCompare);
+  compareModal.addEventListener("click", (e) => {
+    if (e.target === compareModal) closeCompare();
+  });
+
+  async function openCompare(originalPath, compressedPath) {
+    compareModal.classList.add("visible");
+    compareContainer.style.display = "none";
+    $("compare-loading").style.display = "";
+    $("compare-error").style.display = "none";
+    setComparePos(50);
+
+    const res = await api().get_comparison_preview(originalPath, compressedPath);
+    if (!res || res.error || !res.original || !res.compressed) {
+      $("compare-loading").style.display = "none";
+      const err = $("compare-error");
+      err.style.display = "";
+      err.textContent = "Impossible de générer l'aperçu : " + ((res && res.error) || "erreur inconnue");
+      return;
+    }
+    $("cmp-original").src = res.original;
+    $("cmp-compressed").src = res.compressed;
+    $("compare-loading").style.display = "none";
+    compareContainer.style.display = "";
+  }
 
   renderQueue();
   updateCompressBtn();
