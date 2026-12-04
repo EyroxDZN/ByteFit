@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ByteFit</title>
+<style>
+  :root {
+    --bg: #0A0B0E;
+    --card: #12141A;
+    --border: #1E2330;
+    --text: #E8EAF0;
+    --muted: #8A90A3;
+    --accent1: #3B82F6;
+    --accent2: #06B6D4;
+    --danger: #F87171;
+    --ok: #34D399;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  /* Lueur radiale bleu/cyan dans le coin supérieur droit */
+  body::before {
+    content: "";
+    position: fixed;
+    top: -220px; right: -220px;
+    width: 620px; height: 620px;
+    background: radial-gradient(circle,
+      rgba(6,182,212,0.16) 0%,
+      rgba(59,130,246,0.10) 35%,
+      transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ---------- Barre supérieure (zone de drag pywebview) ---------- */
+  .titlebar {
+    position: relative;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    height: 52px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(10,11,14,0.85);
+  }
+  .pywebview-drag-region { -webkit-app-region: drag; }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-weight: 700; font-size: 15px; letter-spacing: 0.3px;
+  }
+  .brand img { width: 26px; height: 26px; border-radius: 6px; }
+
+  .tabs {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 4px;
+    background: #0E1015;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px;
+  }
+  .tab {
+    border: none; background: transparent; color: var(--muted);
+    font: inherit; font-size: 13px; font-weight: 600;
+    padding: 6px 18px; border-radius: 8px; cursor: pointer;
+    transition: color .15s, background .15s;
+  }
+  .tab.active { color: var(--text); background: #1B1F2A; }
+  .tab:hover:not(.active) { color: var(--text); }
+
+  .win-controls { margin-left: auto; display: flex; gap: 6px; }
+  .win-btn {
+    width: 34px; height: 30px; border: none; border-radius: 8px;
+    background: transparent; color: var(--muted);
+    font-size: 14px; cursor: pointer; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    transition: background .15s, color .15s;
+  }
+  .win-btn:hover { background: #1B1F2A; color: var(--text); }
+  .win-btn.close:hover { background: #E81123; color: #fff; }
+
+  /* ---------- Contenu ---------- */
+  main { position: relative; z-index: 1; height: calc(100% - 52px); overflow-y: auto; }
+  .page { display: none; height: 100%; flex-direction: column; align-items: center; padding: 40px 32px 24px; }
+  .page.active { display: flex; }
+
+  h1 {
+    font-size: 30px; font-weight: 800; text-align: center;
+    letter-spacing: -0.5px; margin-bottom: 8px;
+  }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 28px; text-align: center; }
+
+  /* ---------- Carte centrale ---------- */
+  .card {
+    width: 100%; max-width: 560px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 26px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+
+  .dropzone {
+    border: 1.5px dashed #2A3040;
+    border-radius: 12px;
+    padding: 34px 20px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent1);
+    background: rgba(59,130,246,0.06);
+    color: var(--text);
+  }
+  .dropzone .dz-icon { font-size: 26px; margin-bottom: 8px; display: block; }
+  .dropzone .dz-name { color: var(--text); font-weight: 600; word-break: break-all; }
+  .dropzone .dz-size { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; }
+  .preset {
+    flex: 1; min-width: 110px;
+    background: #0E1015; border: 1px solid var(--border);
+    color: var(--muted); border-radius: 10px;
+    padding: 9px 10px; font: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: all .15s;
+  }
+  .preset:hover { border-color: var(--accent1); color: var(--text); }
+  .preset.active { border-color: var(--accent1); color: #fff;
+    background: linear-gradient(135deg, rgba(59,130,246,.25), rgba(6,182,212,.25)); }
+
+  .target-row { display: flex; gap: 10px; align-items: center; }
+  .target-row label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .target-row input {
+    width: 110px;
+    background: #0E1015; border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px;
+    padding: 10px 12px; font: inherit; font-size: 14px;
+    outline: none; transition: border-color .15s;
+  }
+  .target-row input:focus { border-color: var(--accent1); }
+  .target-row .unit { color: var(--muted); font-size: 13px; }
+
+  .btn-primary {
+    border: none; border-radius: 12px;
+    padding: 14px;
+    font: inherit; font-size: 15px; font-weight: 700; color: #fff;
+    cursor: pointer;
+    background: linear-gradient(135deg, var(--accent1), var(--accent2));
+    transition: opacity .15s, transform .1s;
+  }
+  .btn-primary:hover:not(:disabled) { opacity: .9; }
+  .btn-primary:active:not(:disabled) { transform: scale(.98); }
+  .btn-primary:disabled { opacity: .45; cursor: not-allowed; }
+
+  .progress-wrap { display: none; flex-direction: column; gap: 8px; }
+  .progress-wrap.visible { display: flex; }
+  .progress-track {
+    height: 8px; border-radius: 99px; background: #0E1015;
+    border: 1px solid var(--border); overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%; width: 0%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--accent1), var(--accent2));
+    transition: width .4s ease;
+    position: relative;
+  }
+  .progress-fill.indeterminate {
+    width: 40% !important;
+    animation: slide 1.2s ease-in-out infinite;
+  }
+  @keyframes slide {
+    0% { margin-left: -40%; } 100% { margin-left: 100%; }
+  }
+  .status-text { color: var(--muted); font-size: 13px; min-height: 18px; }
+
+  .result { display: none; flex-direction: column; gap: 10px; align-items: center;
+    padding: 14px; border-radius: 12px; background: rgba(52,211,153,.07);
+    border: 1px solid rgba(52,211,153,.25); text-align: center; }
+  .result.visible { display: flex; }
+  .result .final-weight { font-size: 22px; font-weight: 800; color: var(--ok); }
+  .result .result-detail { color: var(--muted); font-size: 12px; word-break: break-all; }
+  .btn-secondary {
+    border: 1px solid var(--border); border-radius: 10px;
+    background: #0E1015; color: var(--text);
+    padding: 8px 18px; font: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: border-color .15s;
+  }
+  .btn-secondary:hover { border-color: var(--accent1); }
+
+  .footer-note {
+    margin-top: auto; padding-top: 22px;
+    color: #565D70; font-size: 12px; text-align: center;
+  }
+
+  /* ---------- Historique ---------- */
+  .history-head { display: flex; align-items: center; justify-content: space-between;
+    width: 100%; max-width: 680px; margin-bottom: 18px; }
+  .history-head h2 { font-size: 20px; font-weight: 700; }
+  .history-list { width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 10px; }
+  .history-item {
+    display: flex; align-items: center; gap: 14px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 18px;
+  }
+  .history-item .h-icon {
+    width: 34px; height: 34px; border-radius: 8px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #0E1015; border: 1px solid var(--border);
+    color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .5px;
+  }
+  .history-item .h-info { flex: 1; min-width: 0; }
+  .history-item .h-name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-item .h-meta { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .history-item .h-sizes { text-align: right; font-size: 13px; white-space: nowrap; }
+  .history-item .h-sizes .before { color: var(--muted); text-decoration: line-through; }
+  .history-item .h-sizes .after { color: var(--ok); font-weight: 700; }
+  .empty-state { color: var(--muted); text-align: center; padding: 60px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<header class="titlebar pywebview-drag-region">
+  <div class="brand pywebview-drag-region">
+    <img id="brand-logo" src="../assets/logo.png" alt="ByteFit" style="display:none" onerror="this.style.display='none'">
+    <span>ByteFit</span>
+  </div>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="compress">Compresser</button>
+    <button class="tab" data-tab="history">Historique</button>
+  </nav>
+
+  <div class="win-controls">
+    <button class="win-btn" id="btn-min" title="Réduire">–</button>
+    <button class="win-btn" id="btn-max" title="Agrandir">▢</button>
+    <button class="win-btn close" id="btn-close" title="Fermer">✕</button>
+  </div>
+</header>
+
+<main>
+  <!-- ==================== ONGLET COMPRESSER ==================== -->
+  <section class="page active" id="page-compress">
+    <h1>Compressez vos fichiers au poids exact.</h1>
+    <p class="subtitle">Vidéos et images → taille cible en Mo, sans quitter votre ordinateur.</p>
+
+    <div class="card">
+      <div class="dropzone" id="dropzone">
+        <span class="dz-icon">⬇</span>
+        <div id="dz-text">Glissez un fichier ici<br>ou cliquez pour parcourir</div>
+        <div class="dz-name" id="dz-name" style="display:none"></div>
+        <div class="dz-size" id="dz-size" style="display:none"></div>
+      </div>
+
+      <div>
+        <div class="presets" id="presets">
+          <button class="preset" data-mb="10">Discord · 10 Mo</button>
+          <button class="preset" data-mb="25">Mail · 25 Mo</button>
+          <button class="preset" data-mb="1">Web · 1 Mo</button>
+        </div>
+        <div class="target-row" style="margin-top:12px">
+          <label for="target-mb">Taille cible</label>
+          <input type="number" id="target-mb" min="0.1" step="0.1" value="10">
+          <span class="unit">Mo</span>
+        </div>
+      </div>
+
+      <button class="btn-primary" id="btn-compress" disabled>Compresser</button>
+
+      <div class="progress-wrap" id="progress-wrap">
+        <div class="progress-track"><div class="progress-fill indeterminate" id="progress-fill"></div></div>
+        <div class="status-text" id="status-text">En attente…</div>
+      </div>
+
+      <div class="result" id="result">
+        <div class="final-weight" id="result-weight"></div>
+        <div class="result-detail" id="result-detail"></div>
+        <button class="btn-secondary" id="btn-open-folder">Ouvrir le dossier</button>
+      </div>
+    </div>
+
+    <p class="footer-note">Tout reste sur votre ordinateur. Aucun fichier n'est envoyé en ligne.</p>
+  </section>
+
+  <!-- ==================== ONGLET HISTORIQUE ==================== -->
+  <section class="page" id="page-history">
+    <div class="history-head">
+      <h2>Historique</h2>
+      <button class="btn-secondary" id="btn-clear-history">Effacer</button>
+    </div>
+    <div class="history-list" id="history-list"></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const api = () => window.pywebview.api;
+
+  // Logo : data URL Base64 injectée par Python (fonctionne à l'identique
+  // avec `python main.py` et dans l'exe PyInstaller). Fallback sur l'URL
+  // fichier si le Base64 est indisponible.
+  (async () => {
+    try {
+      const logo = document.getElementById("brand-logo");
+      const dataUrl = await api().logo_data_url();
+      logo.src = dataUrl || await api().asset_url("assets/logo.png");
+      logo.style.display = "block";
+    } catch (e) { /* logo optionnel */ }
+  })();
+
+  // ---------------- État UI ----------------
+  let selectedFile = null;   // chemin absolu
+  let busy = false;
+  let lastOutputPath = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---------------- Onglets ----------------
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll(".page").forEach((p) =>
+        p.classList.toggle("active", p.id === "page-" + btn.dataset.tab)
+      );
+      if (btn.dataset.tab === "history") loadHistory();
+    });
+  });
+
+  // ---------------- Contrôles fenêtre ----------------
+  $("btn-min").addEventListener("click", () => api().window_minimize());
+  $("btn-max").addEventListener("click", () => api().window_toggle_maximize());
+  $("btn-close").addEventListener("click", () => api().window_close());
+
+  // ---------------- Sélection de fichier ----------------
+  function setFile(path, displayName, sizeMb) {
+    selectedFile = path;
+    $("dz-text").innerHTML = "Fichier sélectionné :";
+    const nameEl = $("dz-name");
+    nameEl.style.display = "block";
+    nameEl.textContent = displayName || path.split(/[\\/]/).pop();
+    if (sizeMb != null) {
+      const sizeEl = $("dz-size");
+      sizeEl.style.display = "block";
+      sizeEl.textContent = sizeMb.toFixed(2) + " Mo";
+    }
+    $("btn-compress").disabled = false;
+    $("result").classList.remove("visible");
+    lastOutputPath = null;
+  }
+
+  async function pickFile() {
+    if (busy) return;
+    const p = await api().pick_file();
+    if (p) setFile(p);
+  }
+
+  const dz = $("dropzone");
+  dz.addEventListener("click", pickFile);
+  ["dragenter", "dragover"].forEach((ev) =>
+    dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("dragover"); })
+  );
+  ["dragleave", "drop"].forEach((ev) =>
+    dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("dragover"); })
+  );
+  dz.addEventListener("drop", (e) => {
+    // Le vrai chemin est récupéré côté Python via l'événement DOM natif
+    // pywebview (window.__bfDrop). Ici on se contente d'empêcher WebView2
+    // d'ouvrir le fichier dans la fenêtre.
+    e.preventDefault();
+    dz.classList.remove("dragover");
+  });
+
+  // ---------------- Poids cible ----------------
+  document.querySelectorAll(".preset").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".preset").forEach((b) => b.classList.toggle("active", b === btn));
+      $("target-mb").value = btn.dataset.mb;
+    });
+  });
+  $("target-mb").addEventListener("input", () => {
+    document.querySelectorAll(".preset").forEach((b) =>
+      b.classList.toggle("active", parseFloat(b.dataset.mb) === parseFloat($("target-mb").value))
+    );
+  });
+  // preset Discord actif par défaut
+  document.querySelector('.preset[data-mb="10"]').classList.add("active");
+
+  // ---------------- Compression ----------------
+  function setBusy(state) {
+    busy = state;
+    $("btn-compress").disabled = state || !selectedFile;
+    $("progress-wrap").classList.toggle("visible", state);
+    $("btn-open-folder").disabled = state;
+    if (state) {
+      $("result").classList.remove("visible");
+      $("progress-fill").classList.add("indeterminate");
+      $("status-text").textContent = "Démarrage…";
+    }
+  }
+
+  $("btn-compress").addEventListener("click", async () => {
+    if (!selectedFile) return;
+    const mb = parseFloat(String($("target-mb").value).replace(",", "."));
+    if (!mb || mb <= 0) { alert("Entrez une taille cible valide en Mo."); return; }
+
+    const res = await api().compress(selectedFile, mb);
+    if (!res || res.ok === false) {
+      alert("Erreur : " + ((res && res.error) || "inconnue"));
+      setBusy(false);
+    } else {
+      setBusy(true);
+    }
+  });
+
+  // Appelé depuis Python quand un fichier est déposé sur la fenêtre
+  // (chemin réel exposé par pywebview via pywebviewFullPath).
+  window.__bfDrop = (data) => {
+    if (data && data.path) setFile(data.path, data.name, data.size_mb);
+  };
+
+  // Callbacks appelés depuis Python via evaluate_js
+  window.__bfStatus = (msg) => {
+    $("status-text").textContent = msg;
+  };
+  window.__bfSkipped = (msg) => {
+    setBusy(false);
+    $("status-text").textContent = msg;
+  };
+  window.__bfDone = (data) => {
+    setBusy(false);
+    $("progress-fill").classList.remove("indeterminate");
+    $("progress-fill").style.width = "100%";
+    $("status-text").textContent = data.message || "Terminé.";
+    $("result-weight").textContent = data.final_mb.toFixed(2) + " Mo";
+    $("result-detail").textContent =
+      `${data.file} — ${data.original_mb.toFixed(2)} Mo → ${data.final_mb.toFixed(2)} Mo (cible ${data.target_mb} Mo)`;
+    lastOutputPath = data.output_path;
+    $("result").classList.add("visible");
+    $("btn-open-folder").disabled = false;
+  };
+  window.__bfError = (msg) => {
+    setBusy(false);
+    $("progress-fill").classList.remove("indeterminate");
+    $("progress-fill").style.width = "0%";
+    $("status-text").textContent = "Erreur : " + msg;
+  };
+
+  $("btn-open-folder").addEventListener("click", () => {
+    if (lastOutputPath) api().open_folder(lastOutputPath);
+  });
+
+  // ---------------- Historique ----------------
+  async function loadHistory() {
+    const items = await api().get_history();
+    const list = $("history-list");
+    list.innerHTML = "";
+    if (!items || !items.length) {
+      list.innerHTML = '<div class="empty-state">Aucune compression enregistrée pour le moment.</div>';
+      return;
+    }
+    items.forEach((h) => {
+      const div = document.createElement("div");
+      div.className = "history-item";
+      div.innerHTML = `
+        <div class="h-icon">${h.kind === "vidéo" ? "VID" : "IMG"}</div>
+        <div class="h-info">
+          <div class="h-name" title="${h.path}">${h.name}</div>
+          <div class="h-meta">${h.date.replace("T", " ")} — cible ${h.target_mb} Mo</div>
+        </div>
+        <div class="h-sizes">
+          <div class="before">${h.original_mb} Mo</div>
+          <div class="after">${h.final_mb} Mo</div>
+        </div>`;
+      div.style.cursor = "pointer";
+      div.title = "Cliquer pour ouvrir le dossier";
+      div.addEventListener("click", () => api().open_folder(h.path));
+      list.appendChild(div);
+    });
+  }
+
+  $("btn-clear-history").addEventListener("click", async () => {
+    if (confirm("Effacer tout l'historique ?")) {
+      await api().clear_history();
+      loadHistory();
+    }
+  });
+})();
+</script>
+</body>
+</html>

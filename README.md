@@ -21,6 +21,15 @@
 - **Image (Pillow) :** Ajustement automatique de la qualité et des dimensions.
 - **Glisser-déposer :** Interface sombre simple, sans installation et sans fenêtre de commande.
 
+## Développement
+
+```bash
+pip install -r requirements.txt   # pywebview + Pillow
+python main.py                    # nécessite FFmpeg dans le PATH (ou ./bin/)
+```
+
+L'interface est en HTML/CSS/JS (`ui/index.html`) affichée dans une fenêtre sans bordure via **pywebview** ; la logique de compression reste dans `core/` et `utils/`.
+
 ## Téléchargement (Windows)
 
 1. Allez dans l'onglet **[Releases](https://github.com/EyroxDZN/ByteFit/releases/latest)**.
