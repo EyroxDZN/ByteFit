@@ -1,0 +1,1 @@
+"""Utilitaires internes de ByteFit."""
