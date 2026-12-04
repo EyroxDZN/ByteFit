@@ -4,7 +4,7 @@
   <p><strong>Compressez vos vidéos et images au poids exact voulu (en Mo).<br />Rapide, sans limite de taille, et 100 % hors-ligne sur Windows.</strong></p>
 
   <p>
-    <a href="https://github.com/EyroxDZN/ByteFit/releases/latest">
+    <a href="https://github.com/EyroxDZN/ByteFit/releases/download/v1.0.0/ByteFit.exe">
       <img src="https://img.shields.io/badge/Télécharger-ByteFit.exe-06B6D4?style=for-the-badge&logo=windows&logoColor=white" alt="Télécharger ByteFit.exe" />
     </a>
     <a href="https://github.com/EyroxDZN/ByteFit/releases">
