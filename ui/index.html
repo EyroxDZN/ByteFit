@@ -238,15 +238,22 @@
   }
   .compare-title { font-weight: 700; font-size: 15px; text-align: center; }
   .compare-container {
-    position: relative; width: 100%;
+    position: relative;
+    max-width: min(85vw, 900px);
+    max-height: 68vh;
+    width: auto; height: auto;
+    margin: 0 auto;
+    aspect-ratio: 16 / 9; /* remplacé par le ratio réel au onload */
     border-radius: 12px; overflow: hidden;
     border: 1px solid var(--border); background: #000;
     user-select: none; --pos: 50%;
   }
-  .compare-container img { display: block; width: 100%; height: auto; }
-  #cmp-compressed { position: relative; }
+  .compare-container img {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%; display: block;
+    object-fit: fill;
+  }
   #cmp-original {
-    position: absolute; top: 0; left: 0; width: 100%;
     clip-path: inset(0 calc(100% - var(--pos)) 0 0);
   }
   .compare-line {
@@ -785,9 +792,33 @@
   async function openCompare(originalPath, compressedPath) {
     compareModal.classList.add("visible");
     compareContainer.style.display = "none";
+    compareContainer.style.width = "";
+    compareContainer.style.height = "";
     $("compare-loading").style.display = "";
     $("compare-error").style.display = "none";
     setComparePos(50);
+
+    const origImg = $("cmp-original");
+    const compImg = $("cmp-compressed");
+    let sized = false;
+    const sizeContainer = () => {
+      if (sized) return;
+      const nw = origImg.naturalWidth || compImg.naturalWidth;
+      const nh = origImg.naturalHeight || compImg.naturalHeight;
+      if (!nw || !nh) return;
+      sized = true;
+      const ratio = nw / nh;
+      const maxW = Math.min(window.innerWidth * 0.85, 900);
+      const maxH = window.innerHeight * 0.68;
+      let w = maxW;
+      let h = w / ratio;
+      if (h > maxH) { h = maxH; w = h * ratio; }
+      compareContainer.style.aspectRatio = `${nw} / ${nh}`;
+      compareContainer.style.width = w + "px";
+      compareContainer.style.height = h + "px";
+    };
+    origImg.onload = sizeContainer;
+    compImg.onload = sizeContainer;
 
     const res = await api().get_comparison_preview(originalPath, compressedPath);
     if (!res || res.error || !res.original || !res.compressed) {
@@ -797,8 +828,8 @@
       err.textContent = "Impossible de générer l'aperçu : " + ((res && res.error) || "erreur inconnue");
       return;
     }
-    $("cmp-original").src = res.original;
-    $("cmp-compressed").src = res.compressed;
+    origImg.src = res.original;
+    compImg.src = res.compressed;
     $("compare-loading").style.display = "none";
     compareContainer.style.display = "";
   }
