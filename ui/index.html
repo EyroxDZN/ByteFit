@@ -612,7 +612,11 @@
   document.querySelectorAll(".preset").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".preset").forEach((b) => b.classList.toggle("active", b === btn));
-      $("target-mb").value = btn.dataset.mb;
+      const input = $("target-mb");
+      input.value = btn.dataset.mb;
+      // Synchronise les écouteurs (état + actif visuel) comme une saisie réelle
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     });
   });
   $("target-mb").addEventListener("input", () => {

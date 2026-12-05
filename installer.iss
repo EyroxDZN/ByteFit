@@ -1,7 +1,7 @@
 [Setup]
 AppId={{8F4E2C1A-9B3D-4E7A-A1C5-6D2F8E9B0412}}
 AppName=ByteFit
-AppVersion=1.0.1
+AppVersion=1.0.2
 AppPublisher=EyroxDZN
 AppPublisherURL=https://github.com/EyroxDZN/ByteFit
 DefaultDirName={autopf}\ByteFit
@@ -12,7 +12,7 @@ ArchitecturesInstallIn64BitMode=x64
 SetupIconFile=assets\icon.ico
 UninstallDisplayIcon={app}\ByteFit.exe
 OutputDir=dist
-OutputBaseFilename=ByteFit_1.0.1_x64-setup
+OutputBaseFilename=ByteFit_1.0.2_x64-setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

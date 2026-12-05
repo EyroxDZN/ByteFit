@@ -5,7 +5,7 @@ from pathlib import Path
 
 import PyInstaller.__main__
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 APP_NAME = "ByteFit"
 
 ROOT = Path(__file__).resolve().parent

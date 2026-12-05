@@ -18,6 +18,10 @@ from core import video as video_engine
 from utils.ffmpeg_helper import require_tools
 
 
+# Le fichier final doit être sous la cible ET s'en approcher (>= 85 %)
+MIN_FILL_RATIO = 0.85
+
+
 def make_test_video(path: Path) -> None:
     ffmpeg, _ = require_tools()
     cmd = [
@@ -42,6 +46,17 @@ def make_test_image(path: Path) -> None:
     img.save(path, "PNG")
 
 
+def make_test_jpeg(path: Path) -> None:
+    """Grande photo bruitée (JPEG ~ 10 Mo) pour tester la recherche de qualité."""
+    import numpy as np
+
+    rng = np.random.default_rng(1)
+    h, w = 3000, 4000
+    base = np.linspace(0, 255, w)[None, :, None] * np.ones((h, 1, 3))
+    arr = np.clip(base + rng.normal(0, 18, (h, w, 3)), 0, 255).astype("uint8")
+    Image.fromarray(arr).save(path, "JPEG", quality=95)
+
+
 def size_mb(path: Path) -> float:
     return path.stat().st_size / (1024 * 1024)
 
@@ -61,7 +76,7 @@ def main() -> int:
     if video_out.skipped:
         print("  -> vidéo déjà sous la cible, skip (OK)")
     else:
-        ok = video_out.final_size_mb <= 2.0 + 0.05
+        ok = 2.0 * MIN_FILL_RATIO <= video_out.final_size_mb <= 2.0 + 0.05
         print(
             f"  -> résultat : {video_out.final_size_mb:.2f} Mo "
             f"(cible 2.00 Mo) {'OK' if ok else 'ÉCHEC'}"
@@ -79,10 +94,23 @@ def main() -> int:
     print(f"Image source : {img_in.name} ({size_mb(img_in):.2f} Mo)")
 
     img_out = image_engine.compress_image(img_in, 0.3)
-    ok = img_out.final_size_mb < 0.3
+    ok = 0.3 * MIN_FILL_RATIO <= img_out.final_size_mb < 0.3
     print(
         f"  -> résultat : {img_out.final_size_mb:.3f} Mo "
         f"(cible 0.30 Mo) {'OK' if ok else 'ÉCHEC'}"
+    )
+    failures += 0 if ok else 1
+
+    # --- JPEG : cible 3 Mo (doit s'en approcher, pas tomber à 1 Mo) ---
+    jpg_in = tmp / "sample_photo.jpg"
+    make_test_jpeg(jpg_in)
+    print(f"JPEG source : {jpg_in.name} ({size_mb(jpg_in):.2f} Mo)")
+
+    jpg_out = image_engine.compress_image(jpg_in, 3.0)
+    ok = 3.0 * MIN_FILL_RATIO <= jpg_out.final_size_mb <= 3.0
+    print(
+        f"  -> résultat : {jpg_out.final_size_mb:.2f} Mo "
+        f"(cible 3.00 Mo) {'OK' if ok else 'ÉCHEC'}"
     )
     failures += 0 if ok else 1
 

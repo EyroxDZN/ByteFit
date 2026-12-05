@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import traceback
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +28,7 @@ from webview.dom import DOMEventHandler
 
 from core import image as image_engine
 from core import video as video_engine
+from core.padding import pad_to_size
 from utils.ffmpeg_helper import find_ffmpeg, find_ffprobe
 
 VIDEO_EXTS = video_engine.SUPPORTED_VIDEO_EXTENSIONS
@@ -35,9 +37,21 @@ IMAGE_EXTS = image_engine.SUPPORTED_IMAGE_EXTENSIONS
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 APP_NAME = "ByteFit"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 WINDOW_WIDTH = 920
 WINDOW_HEIGHT = 660
+
+# Marge de sécurité : on vise un peu en dessous de la taille demandée pour
+# que le fichier final ne dépasse jamais la cible (ex. 20 Mo demandés avec
+# 5 % de marge → le moteur vise 19 Mo). Modifie cette valeur pour l'ajuster.
+SAFETY_MARGIN_PERCENT = 5.0
+
+# Taille exacte : une fois le fichier compressé, on le complète avec des
+# octets inutiles pour qu'il pèse EXACTEMENT la taille visée, marge de
+# sécurité comprise (20 Mo demandés -> 19,00 Mo avec 5 %). Le contenu n'est
+# pas modifié et le fichier s'ouvre normalement. Mettre False pour garder
+# le fichier le plus léger possible.
+PAD_TO_EXACT_SIZE = True
 
 SUPPORTED_EXTENSIONS = (
     video_engine.SUPPORTED_VIDEO_EXTENSIONS | image_engine.SUPPORTED_IMAGE_EXTENSIONS
@@ -98,17 +112,17 @@ class JsApi:
     """Pont entre le JavaScript de ui/index.html et le moteur Python."""
 
     def __init__(self) -> None:
-        self.window: webview.Window | None = None
+        self._window: webview.Window | None = None
         self._logo_data_url: str | None = None
 
     # ---------------------------------------------------------- utilitaires
 
     def _eval(self, expression: str) -> None:
-        if self.window is not None:
+        if self._window is not None:
             try:
-                self.window.evaluate_js(expression)
-            except Exception:  # noqa: BLE001 — fenêtre peut être fermée
-                pass
+                self._window.evaluate_js(expression)
+            except Exception as exc:  # noqa: BLE001 — fenêtre peut être fermée
+                print(f"[ByteFit] evaluate_js failed: {exc!r}")
 
     @staticmethod
     def _js_str(value: str) -> str:
@@ -138,12 +152,41 @@ class JsApi:
     # ------------------------------------------------ compression (moteur)
 
     @staticmethod
-    def _compress_one(path: Path, target: float, status):
-        """Compresse un seul fichier via le moteur vidéo ou image."""
-        if path.suffix.lower() in VIDEO_EXTS:
-            return video_engine.compress_video(path, target, status)
-        result = image_engine.compress_image(path, target)
-        status("Done.")
+    def _apply_safety_margin(target_mb: float) -> float:
+        """Taille réellement visée par le moteur = cible demandée moins la
+        marge de sécurité (ex. 20 Mo -> 19 Mo avec 5 %)."""
+        return target_mb * (1 - SAFETY_MARGIN_PERCENT / 100)
+
+    @staticmethod
+    def _compress_one(path: Path, target: float, status, pad_to_mb: float | None = None):
+        """Compresse un seul fichier via le moteur vidéo ou image.
+
+        ``target`` est la cible envoyée au moteur (marge de sécurité déduite) ;
+        ``pad_to_mb`` est la taille à laquelle le fichier est complété quand
+        ``PAD_TO_EXACT_SIZE`` est activé (la même, marge déduite).
+        """
+        is_video = path.suffix.lower() in VIDEO_EXTS
+        if is_video:
+            result = video_engine.compress_video(path, target, status)
+        else:
+            result = image_engine.compress_image(path, target)
+
+        if (
+            PAD_TO_EXACT_SIZE
+            and pad_to_mb
+            and not getattr(result, "skipped", False)
+            and result.output_path is not None
+        ):
+            wanted = int(float(pad_to_mb) * 1024 * 1024)
+            added = pad_to_size(result.output_path, wanted)
+            if added:
+                result.final_size_mb = result.output_path.stat().st_size / (1024 * 1024)
+                result.message += (
+                    f" Padded with {added / (1024 * 1024):.2f} MB "
+                    "to reach the exact target size."
+                )
+        if not is_video:
+            status("Done.")
         return result
 
     @staticmethod
@@ -183,13 +226,13 @@ class JsApi:
 
     def pick_files(self) -> list[str]:
         """Boîte de dialogue native : sélection multiple de fichiers."""
-        if self.window is None:
+        if self._window is None:
             return []
         file_types = (
             "Supported files (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.jpg;*.jpeg;*.png;*.webp)",
         )
         try:
-            result = self.window.create_file_dialog(
+            result = self._window.create_file_dialog(
                 FileDialog.OPEN,
                 directory=str(Path.home()),
                 allow_multiple=True,
@@ -201,10 +244,10 @@ class JsApi:
 
     def pick_folder(self) -> str | None:
         """Boîte de dialogue native : sélection d'un dossier."""
-        if self.window is None:
+        if self._window is None:
             return None
         try:
-            result = self.window.create_file_dialog(
+            result = self._window.create_file_dialog(
                 FileDialog.FOLDER,
                 directory=str(Path.home()),
             )
@@ -261,11 +304,25 @@ class JsApi:
             return {"ok": False, "error": "Invalid target size."}
         if target <= 0:
             return {"ok": False, "error": "Target size must be > 0 MB."}
+        effective_target = self._apply_safety_margin(target)
+        print(
+            f"[ByteFit] Target received: {target} MB "
+            f"-> engine target: {effective_target:.2f} MB "
+            f"(margin {SAFETY_MARGIN_PERCENT}%)"
+        )
 
         def worker() -> None:
             try:
-                result = self._compress_one(path, target, self._item_status)
+                result = self._compress_one(
+                    path, effective_target, self._item_status, pad_to_mb=effective_target
+                )
+                print(
+                    f"[ByteFit] Result for {path.name}: "
+                    f"{result.final_size_mb:.2f} MB | {result.message}"
+                )
             except Exception as exc:  # noqa: BLE001
+                print(f"[ByteFit] Error on {path.name}: {exc!r}")
+                traceback.print_exc()
                 self._eval(
                     "window.__bfError && window.__bfError("
                     f"{self._js_str(str(exc))})"
@@ -306,6 +363,12 @@ class JsApi:
             return {"ok": False, "error": "Invalid target size."}
         if target <= 0:
             return {"ok": False, "error": "Target size must be > 0 MB."}
+        effective_target = self._apply_safety_margin(target)
+        print(
+            f"[ByteFit] Target received: {target} MB "
+            f"-> engine target: {effective_target:.2f} MB "
+            f"(margin {SAFETY_MARGIN_PERCENT}%, {len(valid)} file(s))"
+        )
 
         def worker() -> None:
             total = len(valid)
@@ -321,7 +384,13 @@ class JsApi:
                 self._batch_item(str(path), "Compressing...")
                 try:
                     original_mb = path.stat().st_size / (1024 * 1024)
-                    result = self._compress_one(path, target, self._item_status)
+                    result = self._compress_one(
+                        path, effective_target, self._item_status, pad_to_mb=effective_target
+                    )
+                    print(
+                        f"[ByteFit] Result for {name}: "
+                        f"{result.final_size_mb:.2f} MB | {result.message}"
+                    )
                     if getattr(result, "skipped", False):
                         self._batch_item(str(path), "Done (already under target)")
                         done += 1
@@ -334,6 +403,8 @@ class JsApi:
                         )
                         done += 1
                 except Exception as exc:  # noqa: BLE001 — un fichier en échec ne bloque pas le lot
+                    print(f"[ByteFit] Error on {name}: {exc!r}")
+                    traceback.print_exc()
                     errors += 1
                     self._batch_item(str(path), "Error")
                     self._eval(
@@ -550,20 +621,20 @@ class JsApi:
     # ------------------------------------------------- contrôles fenêtre
 
     def window_minimize(self) -> None:
-        if self.window is not None:
-            self.window.minimize()
+        if self._window is not None:
+            self._window.minimize()
 
     def window_toggle_maximize(self) -> None:
-        if self.window is None:
+        if self._window is None:
             return
         if getattr(self, "_maximized", False):
-            self.window.restore()
+            self._window.restore()
         else:
-            self.window.maximize()
+            self._window.maximize()
 
     def window_close(self) -> None:
-        if self.window is not None:
-            self.window.destroy()
+        if self._window is not None:
+            self._window.destroy()
 
 
 def main() -> None:
@@ -581,7 +652,7 @@ def main() -> None:
         easy_drag=False,
         background_color="#0A0B0E",
     )
-    api.window = window
+    api._window = window  # « _ » : pywebview n'expose pas les attributs privés au JS
 
     # Glisser-déposer natif : pywebview intercepte le drop au niveau Win32
     # et expose le vrai chemin via event['dataTransfer']['files'][*]
