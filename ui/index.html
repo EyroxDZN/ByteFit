@@ -393,13 +393,13 @@
 
       <div>
         <div class="presets" id="presets">
-          <button class="preset" data-mb="10">Discord · 10 MB</button>
+          <button class="preset" data-mb="20">Discord · 20 MB</button>
           <button class="preset" data-mb="25">Email · 25 MB</button>
           <button class="preset" data-mb="1">Web · 1 MB</button>
         </div>
         <div class="target-row" style="margin-top:12px">
           <label for="target-mb">Target size</label>
-          <input type="number" id="target-mb" min="0.1" step="0.1" value="10">
+          <input type="number" id="target-mb" min="0.1" step="0.1" value="20">
           <span class="unit">MB</span>
         </div>
       </div>
@@ -474,8 +474,18 @@
 
   const api = () => window.pywebview.api;
 
-  // Le logo est injecté en Base64 par Python au chargement de la fenêtre
-  // (window.events.loaded → evaluate_js sur #brand-logo).
+  // Le logo est chargé via l'API Python après `pywebviewready`
+  // (évite tout evaluate_js depuis le thread UI de WebView2).
+  window.addEventListener("pywebviewready", async () => {
+    try {
+      const dataUrl = await api().get_logo();
+      if (dataUrl) {
+        const logo = document.getElementById("brand-logo");
+        logo.src = dataUrl;
+        logo.style.display = "block";
+      }
+    } catch (e) { /* logo optionnel */ }
+  });
 
   // ---------------- État UI ----------------
   let queue = [];            // [{path, name, size_mb, status}]
@@ -611,7 +621,7 @@
     );
   });
   // preset Discord actif par défaut
-  document.querySelector('.preset[data-mb="10"]').classList.add("active");
+  document.querySelector('.preset[data-mb="20"]').classList.add("active");
 
   // ---------------- Compression (batch) ----------------
   function setBusy(state) {

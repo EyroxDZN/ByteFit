@@ -43,11 +43,13 @@ SUPPORTED_EXTENSIONS = (
     video_engine.SUPPORTED_VIDEO_EXTENSIONS | image_engine.SUPPORTED_IMAGE_EXTENSIONS
 )
 
-# Historique local des compressions — %LOCALAPPDATA%\ByteFit\history.json
-# (créé automatiquement ; n'encombre ni le projet ni le dépôt Git)
-_LOCAL_APPDATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-_HISTORY_DIR = _LOCAL_APPDATA / "ByteFit"
-HISTORY_FILE = _HISTORY_DIR / "history.json"
+# Données utilisateur — %LOCALAPPDATA%\ByteFit (jamais dans le dossier
+# d'installation, qui peut être en lecture seule sous Program Files)
+APP_DATA_DIR = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "ByteFit"
+)
+os.makedirs(APP_DATA_DIR, exist_ok=True)
+HISTORY_FILE = os.path.join(APP_DATA_DIR, "history.json")
 
 
 def resource_path(relative: str) -> Path:
@@ -78,17 +80,16 @@ def _find_compressed_sibling(original_path: str) -> str | None:
 
 def _load_history() -> list[dict]:
     try:
-        return json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+        return json.loads(Path(HISTORY_FILE).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return []
 
 
 def _save_history(entries: list[dict]) -> None:
     try:
-        _HISTORY_DIR.mkdir(parents=True, exist_ok=True)
-        HISTORY_FILE.write_text(
-            json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        os.makedirs(APP_DATA_DIR, exist_ok=True)
+        with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(entries, f, ensure_ascii=False, indent=2)
     except OSError:
         pass
 
@@ -129,6 +130,10 @@ class JsApi:
             except OSError:
                 return None
         return self._logo_data_url
+
+    def get_logo(self) -> str | None:
+        """Expose le logo au JS — appelé après `pywebviewready`."""
+        return self.logo_data_url()
 
     # ------------------------------------------------ compression (moteur)
 
@@ -538,7 +543,7 @@ class JsApi:
 
     def clear_history(self) -> None:
         try:
-            HISTORY_FILE.unlink(missing_ok=True)
+            Path(HISTORY_FILE).unlink(missing_ok=True)
         except OSError:
             pass
 
@@ -583,22 +588,6 @@ def main() -> None:
     # ['pywebviewFullPath']. Sans ce handler, WebView2 ouvrirait le fichier
     # dans la fenêtre au lieu de le déposer.
     def on_window_loaded() -> None:
-        # Logo : lecture + encodage Base64 côté Python, injection directe
-        # dans #brand-logo (fonctionne aussi dans l'exe PyInstaller).
-        try:
-            logo = resource_path("assets/logo.png")
-            data_url = (
-                "data:image/png;base64,"
-                + base64.b64encode(logo.read_bytes()).decode("ascii")
-            )
-            window.evaluate_js(
-                "var l=document.getElementById('brand-logo');"
-                f"l.src={json.dumps(data_url)};"
-                "l.style.display='block';"
-            )
-        except Exception:  # noqa: BLE001 — logo optionnel
-            pass
-
         def on_drop(event) -> None:
             files = (event.get("dataTransfer") or {}).get("files") or []
             paths = [
@@ -619,7 +608,14 @@ def main() -> None:
     window.events.restored += lambda *a, **k: setattr(api, "_maximized", False)
 
     window.events.loaded += on_window_loaded
-    webview.start(icon=str(resource_path("assets/icon.ico")))
+    webview.start(
+        gui="edgechromium",
+        private_mode=False,
+        storage_path=os.path.join(APP_DATA_DIR, "WebView2"),
+        icon=str(resource_path("assets/icon.ico")),
+    )
+    # Ferme proprement le processus — évite les ByteFit.exe fantômes.
+    os._exit(0)
 
 
 if __name__ == "__main__":
