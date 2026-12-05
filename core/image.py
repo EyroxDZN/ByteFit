@@ -70,9 +70,9 @@ def compress_image(
     """Compresse une image pour rester strictement sous ``target_size_mb`` Mo."""
     input_path = Path(input_path)
     if not is_supported(input_path):
-        raise ValueError(f"Format d'image non supporté : {input_path.suffix}")
+        raise ValueError(f"Unsupported image format: {input_path.suffix}")
     if target_size_mb <= 0:
-        raise ValueError("La taille cible doit être supérieure à 0 Mo.")
+        raise ValueError("Target size must be greater than 0 MB.")
 
     target_bytes = int(target_size_mb * 1024 * 1024)
     output_ext = input_path.suffix.lower()
@@ -94,8 +94,8 @@ def compress_image(
 
     if len(data) > target_bytes:
         raise RuntimeError(
-            "Impossible de compresser l'image sous la taille cible demandée, "
-            "même après réduction des dimensions."
+            "Could not compress the image below the requested target size, "
+            "even after reducing its dimensions."
         )
 
     output_path.write_bytes(data)
@@ -103,5 +103,5 @@ def compress_image(
     return ImageResult(
         output_path=output_path,
         final_size_mb=final_size_mb,
-        message=f"Compression terminée : {final_size_mb:.2f} Mo (qualité {quality}).",
+        message=f"Compression complete: {final_size_mb:.2f} MB (quality {quality}).",
     )

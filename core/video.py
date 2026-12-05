@@ -47,7 +47,7 @@ def get_duration_seconds(video_path: str | Path, ffprobe: str) -> float:
     ).stdout
     duration = float(json.loads(out)["format"]["duration"])
     if duration <= 0:
-        raise ValueError("Durée de vidéo invalide (<= 0 s).")
+        raise ValueError("Invalid video duration (<= 0 s).")
     return duration
 
 
@@ -58,7 +58,7 @@ def _run(cmd: list[str], cwd: Path | None = None) -> None:
     )
     if result.returncode != 0:
         raise RuntimeError(
-            "Échec de ffmpeg :\n" + (result.stderr or result.stdout)[-2000:]
+            "ffmpeg failed:\n" + (result.stderr or result.stdout)[-2000:]
         )
 
 
@@ -107,9 +107,9 @@ def compress_video(
     """
     input_path = Path(input_path)
     if not is_supported(input_path):
-        raise ValueError(f"Format vidéo non supporté : {input_path.suffix}")
+        raise ValueError(f"Unsupported video format: {input_path.suffix}")
     if target_size_mb <= 0:
-        raise ValueError("La taille cible doit être supérieure à 0 Mo.")
+        raise ValueError("Target size must be greater than 0 MB.")
 
     ffmpeg, ffprobe = require_tools()
 
@@ -124,13 +124,13 @@ def compress_video(
             final_size_mb=input_size_mb,
             skipped=True,
             message=(
-                f"Le fichier ({input_size_mb:.2f} Mo) est déjà plus léger "
-                f"que la cible demandée ({target_size_mb:.2f} Mo). "
-                "Aucune recompression nécessaire."
+                f"The file ({input_size_mb:.2f} MB) is already smaller "
+                f"than the requested target ({target_size_mb:.2f} MB). "
+                "No recompression needed."
             ),
         )
 
-    status("Analyse de la vidéo...")
+    status("Analyzing the video...")
     duration = get_duration_seconds(input_path, ffprobe)
 
     # Débit total nécessaire avec marge de sécurité de 6 %
@@ -178,7 +178,7 @@ def compress_video(
 
         try:
             # Passe 1 : analyse (sortie jetable)
-            status("Passe 1/2 : analyse...")
+            status("Pass 1/2: analyzing...")
             pass1 = base + [
                 "-pass:v", "1", "-passlogfile", passlog,
                 "-an", "-f", "mp4", os.devnull,
@@ -186,7 +186,7 @@ def compress_video(
             _run(pass1, cwd=tmp_dir)
 
             # Passe 2 : encodage final
-            status("Passe 2/2 : encodage...")
+            status("Pass 2/2: encoding...")
             pass2 = base + [
                 "-pass:v", "2", "-passlogfile", passlog,
                 tmp_output,
@@ -195,27 +195,27 @@ def compress_video(
         except Exception:
             # Repli automatique 1 passe (anti-crash) : garantit une vidéo
             # valide avec les mêmes contraintes de débit.
-            status("Encodage 1 passe (repli)...")
+            status("Single-pass encoding (fallback)...")
             fallback = base + [tmp_output]
             _run(fallback, cwd=tmp_dir)
 
         # Déplacement vers le dossier de destination (ou Téléchargements
         # en cas de refus d'écriture par l'OS).
-        status("Enregistrement du fichier...")
+        status("Saving the file...")
         output_path, used_fallback = _move_to_destination(
             tmp_dir / tmp_output, destination
         )
 
     final_size_mb = output_path.stat().st_size / (1024 * 1024)
-    status("Terminé.")
+    status("Done.")
     message = (
-        f"Compression terminée : {final_size_mb:.2f} Mo "
-        f"(cible : {target_size_mb:.2f} Mo)."
+        f"Compression complete: {final_size_mb:.2f} MB "
+        f"(target: {target_size_mb:.2f} MB)."
     )
     if used_fallback:
         message += (
-            f" Le dossier d'origine a refusé l'écriture : le fichier a été "
-            f"enregistré dans {output_path.parent}."
+            f" The destination folder refused the write: the file was "
+            f"saved to {output_path.parent}."
         )
     return VideoResult(
         output_path=output_path,

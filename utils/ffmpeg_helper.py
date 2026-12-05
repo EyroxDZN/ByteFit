@@ -51,8 +51,8 @@ def require_tools() -> tuple[str, str]:
     ffprobe = find_ffprobe()
     if not ffmpeg or not ffprobe:
         raise RuntimeError(
-            "ffmpeg/ffprobe introuvables.\n"
-            "Installez FFmpeg et assurez-vous qu'il est dans le PATH,\n"
-            "ou placez ffmpeg.exe et ffprobe.exe dans le dossier ./bin/."
+            "ffmpeg/ffprobe not found.\n"
+            "Install FFmpeg and make sure it is in the PATH,\n"
+            "or place ffmpeg.exe and ffprobe.exe in the ./bin/ folder."
         )
     return ffmpeg, ffprobe

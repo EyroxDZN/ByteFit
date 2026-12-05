@@ -1,6 +1,8 @@
 import shutil
 import PyInstaller.__main__
 
+APP_VERSION = "1.0.1"
+
 ffmpeg = shutil.which("ffmpeg")
 ffprobe = shutil.which("ffprobe")
 

@@ -35,6 +35,7 @@ IMAGE_EXTS = image_engine.SUPPORTED_IMAGE_EXTENSIONS
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 APP_NAME = "ByteFit"
+APP_VERSION = "1.0.1"
 WINDOW_WIDTH = 920
 WINDOW_HEIGHT = 660
 
@@ -137,7 +138,7 @@ class JsApi:
         if path.suffix.lower() in VIDEO_EXTS:
             return video_engine.compress_video(path, target, status)
         result = image_engine.compress_image(path, target)
-        status("Terminé.")
+        status("Done.")
         return result
 
     @staticmethod
@@ -180,7 +181,7 @@ class JsApi:
         if self.window is None:
             return []
         file_types = (
-            "Fichiers supportés (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.jpg;*.jpeg;*.png;*.webp)",
+            "Supported files (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.jpg;*.jpeg;*.png;*.webp)",
         )
         try:
             result = self.window.create_file_dialog(
@@ -246,15 +247,15 @@ class JsApi:
         """Lance la compression d'un seul fichier (API conservée)."""
         path = Path(file_path)
         if not path.is_file():
-            return {"ok": False, "error": "Fichier introuvable."}
+            return {"ok": False, "error": "File not found."}
         if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            return {"ok": False, "error": f"Format non supporté : {path.suffix}"}
+            return {"ok": False, "error": f"Unsupported format: {path.suffix}"}
         try:
             target = float(target_mb)
         except (TypeError, ValueError):
-            return {"ok": False, "error": "Taille cible invalide."}
+            return {"ok": False, "error": "Invalid target size."}
         if target <= 0:
-            return {"ok": False, "error": "La taille cible doit être > 0 Mo."}
+            return {"ok": False, "error": "Target size must be > 0 MB."}
 
         def worker() -> None:
             try:
@@ -293,13 +294,13 @@ class JsApi:
         """Compression séquentielle de plusieurs fichiers (file d'attente)."""
         valid = [str(p) for p in (paths or []) if p]
         if not valid:
-            return {"ok": False, "error": "La file d'attente est vide."}
+            return {"ok": False, "error": "The queue is empty."}
         try:
             target = float(target_mb)
         except (TypeError, ValueError):
-            return {"ok": False, "error": "Taille cible invalide."}
+            return {"ok": False, "error": "Invalid target size."}
         if target <= 0:
-            return {"ok": False, "error": "La taille cible doit être > 0 Mo."}
+            return {"ok": False, "error": "Target size must be > 0 MB."}
 
         def worker() -> None:
             total = len(valid)
@@ -312,24 +313,24 @@ class JsApi:
                     "window.__bfBatchProgress && window.__bfBatchProgress("
                     f"{index + 1}, {total}, {self._js_str(name)})"
                 )
-                self._batch_item(str(path), "Compression...")
+                self._batch_item(str(path), "Compressing...")
                 try:
                     original_mb = path.stat().st_size / (1024 * 1024)
                     result = self._compress_one(path, target, self._item_status)
                     if getattr(result, "skipped", False):
-                        self._batch_item(str(path), "Terminé (déjà sous la cible)")
+                        self._batch_item(str(path), "Done (already under target)")
                         done += 1
                     else:
                         self._record_history(path, result, original_mb)
                         self._batch_item(
                             str(path),
-                            f"Terminé : {result.final_size_mb:.2f} Mo",
+                            f"Done: {result.final_size_mb:.2f} MB",
                             str(result.output_path),
                         )
                         done += 1
                 except Exception as exc:  # noqa: BLE001 — un fichier en échec ne bloque pas le lot
                     errors += 1
-                    self._batch_item(str(path), "Erreur")
+                    self._batch_item(str(path), "Error")
                     self._eval(
                         "window.__bfBatchItemError && window.__bfBatchItemError("
                         f"{self._js_str(str(path))}, {self._js_str(str(exc)[:300])})"
@@ -351,7 +352,7 @@ class JsApi:
         """Reçoit plusieurs fichiers/dossiers déposés sur la fenêtre."""
         entries = self.expand_paths(paths)
         if not entries:
-            self._item_status("Aucun fichier supporté dans le dépôt.")
+            self._item_status("No supported files in the drop.")
             return
         self._eval(
             "window.__bfAddItems && window.__bfAddItems("
@@ -482,7 +483,7 @@ class JsApi:
         ]
         subprocess.run(cmd, capture_output=True, creationflags=NO_WINDOW)
         if not out.exists() or out.stat().st_size == 0:
-            raise RuntimeError("Impossible d'extraire une image de la vidéo.")
+            raise RuntimeError("Could not extract a frame from the video.")
         return out
 
     def get_comparison_preview(self, original_path: str, compressed_path: str) -> dict:
@@ -492,7 +493,7 @@ class JsApi:
             orig = Path(original_path)
             comp = Path(compressed_path)
             if not orig.is_file() or not comp.is_file():
-                return {"error": "Fichier introuvable."}
+                return {"error": "File not found."}
 
             suffix = orig.suffix.lower()
             if suffix in IMAGE_EXTS:
@@ -503,7 +504,7 @@ class JsApi:
             if suffix in VIDEO_EXTS:
                 ffmpeg = find_ffmpeg()
                 if not ffmpeg:
-                    return {"error": "ffmpeg introuvable."}
+                    return {"error": "ffmpeg not found."}
                 with tempfile.TemporaryDirectory(prefix="bytefit_prev_") as td:
                     tmp = Path(td)
                     frame_orig = self._extract_video_frame(orig, ffmpeg, tmp, "orig")
@@ -512,7 +513,7 @@ class JsApi:
                         "original": self._preview_dataurl(frame_orig),
                         "compressed": self._preview_dataurl(frame_comp),
                     }
-            return {"error": f"Format non supporté : {suffix}"}
+            return {"error": f"Unsupported format: {suffix}"}
         except Exception as exc:  # noqa: BLE001 — message affiché dans la modale
             return {"error": str(exc)}
 

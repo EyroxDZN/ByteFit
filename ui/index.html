@@ -358,78 +358,78 @@
   </div>
 
   <nav class="tabs">
-    <button class="tab active" data-tab="compress">Compresser</button>
-    <button class="tab" data-tab="history">Historique</button>
+    <button class="tab active" data-tab="compress">Compress</button>
+    <button class="tab" data-tab="history">History</button>
   </nav>
 
   <div class="win-controls">
-    <button class="win-btn" id="btn-min" title="Réduire">–</button>
-    <button class="win-btn" id="btn-max" title="Agrandir">▢</button>
-    <button class="win-btn close" id="btn-close" title="Fermer">✕</button>
+    <button class="win-btn" id="btn-min" title="Minimize">–</button>
+    <button class="win-btn" id="btn-max" title="Maximize">▢</button>
+    <button class="win-btn close" id="btn-close" title="Close">✕</button>
   </div>
 </header>
 
 <main>
   <!-- ==================== ONGLET COMPRESSER ==================== -->
   <section class="page active" id="page-compress">
-    <h1>Compressez vos fichiers au poids exact.</h1>
-    <p class="subtitle">Vidéos et images → taille cible en Mo, sans quitter votre ordinateur.</p>
+    <h1>Compress your files to the exact target size.</h1>
+    <p class="subtitle">Videos and images → exact target size in MB, right on your PC.</p>
 
     <div class="card">
       <div class="dropzone" id="dropzone">
         <span class="dz-icon">⬇</span>
-        <div id="dz-text">Glissez vos fichiers ou un dossier ici</div>
+        <div id="dz-text">Drag &amp; drop files or a folder here</div>
       </div>
 
       <div class="queue-head">
         <span class="qh-title" id="queue-count"></span>
         <div class="qh-actions">
-          <button class="h-btn qh-add" id="btn-add-files">+ Fichiers</button>
-          <button class="h-btn qh-add" id="btn-add-folder">+ Dossier</button>
-          <button class="h-btn" id="btn-clear-queue">Vider</button>
+          <button class="h-btn qh-add" id="btn-add-files">+ Files</button>
+          <button class="h-btn qh-add" id="btn-add-folder">+ Folder</button>
+          <button class="h-btn" id="btn-clear-queue">Clear</button>
         </div>
       </div>
       <div class="queue" id="queue"></div>
 
       <div>
         <div class="presets" id="presets">
-          <button class="preset" data-mb="10">Discord · 10 Mo</button>
-          <button class="preset" data-mb="25">Mail · 25 Mo</button>
-          <button class="preset" data-mb="1">Web · 1 Mo</button>
+          <button class="preset" data-mb="10">Discord · 10 MB</button>
+          <button class="preset" data-mb="25">Email · 25 MB</button>
+          <button class="preset" data-mb="1">Web · 1 MB</button>
         </div>
         <div class="target-row" style="margin-top:12px">
-          <label for="target-mb">Taille cible</label>
+          <label for="target-mb">Target size</label>
           <input type="number" id="target-mb" min="0.1" step="0.1" value="10">
-          <span class="unit">Mo</span>
+          <span class="unit">MB</span>
         </div>
       </div>
 
-      <button class="btn-primary" id="btn-compress" disabled>Compresser</button>
+      <button class="btn-primary" id="btn-compress" disabled>Compress</button>
 
       <div class="progress-wrap" id="progress-wrap">
         <div class="progress-track"><div class="progress-fill indeterminate" id="progress-fill"></div></div>
         <div class="batch-text" id="batch-text"></div>
-        <div class="status-text" id="status-text">En attente…</div>
+        <div class="status-text" id="status-text">Pending…</div>
       </div>
 
       <div class="result" id="result">
         <div class="final-weight" id="result-weight"></div>
         <div class="result-detail" id="result-detail"></div>
-        <button class="btn-secondary" id="btn-open-folder">Ouvrir le dossier</button>
+        <button class="btn-secondary" id="btn-open-folder">Open folder</button>
       </div>
     </div>
 
-    <p class="footer-note">Tout reste sur votre ordinateur. Aucun fichier n'est envoyé en ligne.</p>
+    <p class="footer-note">Everything stays on your computer. No files are ever uploaded.</p>
   </section>
 
   <!-- ==================== ONGLET HISTORIQUE ==================== -->
   <section class="page" id="page-history">
     <div class="history-head">
       <div>
-        <h2>Historique</h2>
+        <h2>History</h2>
         <div class="history-summary" id="history-summary"></div>
       </div>
-      <button class="btn-secondary" id="btn-clear-history">Vider l'historique</button>
+      <button class="btn-secondary" id="btn-clear-history">Clear history</button>
     </div>
     <div class="history-list" id="history-list"></div>
   </section>
@@ -438,20 +438,20 @@
 <!-- ==================== MODALE COMPARATEUR ==================== -->
 <div class="modal-overlay" id="compare-modal">
   <div class="compare-box">
-    <div class="compare-title">Comparaison Avant / Après</div>
+    <div class="compare-title">Before / After comparison</div>
     <div class="compare-container" id="compare-container" style="display:none">
-      <img id="cmp-compressed" alt="Compressé">
+      <img id="cmp-compressed" alt="Compressed">
       <img id="cmp-original" alt="Original">
       <div class="compare-line"></div>
       <div class="compare-handle"></div>
       <span class="cmp-badge left">Original</span>
-      <span class="cmp-badge right">Compressé</span>
+      <span class="cmp-badge right">Compressed</span>
       <input type="range" id="compare-range" min="0" max="100" value="50">
     </div>
-    <div class="compare-loading" id="compare-loading">Extraction des aperçus…</div>
+    <div class="compare-loading" id="compare-loading">Extracting previews…</div>
     <div class="cmp-err" id="compare-error" style="display:none"></div>
     <div class="compare-actions">
-      <button class="btn-secondary" id="btn-close-compare">Fermer</button>
+      <button class="btn-secondary" id="btn-close-compare">Close</button>
     </div>
   </div>
 </div>
@@ -459,11 +459,11 @@
 <!-- ==================== MODALE CONFIRMATION ==================== -->
 <div class="modal-overlay" id="confirm-modal" style="background: rgba(0,0,0,.72)">
   <div class="compare-box confirm-box">
-    <div class="compare-title">Vider l'historique ?</div>
-    <p class="confirm-text">La liste sera effacée de ByteFit, mais vos fichiers compressés resteront intacts sur votre PC.</p>
+    <div class="compare-title">Clear history?</div>
+    <p class="confirm-text">The list will be cleared from ByteFit, but your compressed files will remain intact on your PC.</p>
     <div class="compare-actions">
-      <button class="btn-secondary" id="btn-confirm-cancel">Annuler</button>
-      <button class="btn-danger" id="btn-confirm-ok">Tout vider</button>
+      <button class="btn-secondary" id="btn-confirm-cancel">Cancel</button>
+      <button class="btn-danger" id="btn-confirm-ok">Clear all</button>
     </div>
   </div>
 </div>
@@ -511,20 +511,20 @@
     $("btn-clear-queue").style.display = hasItems ? "" : "none";
     el.style.display = hasItems ? "flex" : "none";
     $("queue-count").textContent =
-      `File d'attente — ${queue.length} fichier${queue.length > 1 ? "s" : ""}`;
+      `QUEUE — ${queue.length} FILE(S)`;
     queue.forEach((item, i) => {
       const stClass =
-        item.status === "Compression..." ? "run"
-        : item.status.startsWith("Terminé") ? "done"
-        : item.status === "Erreur" ? "err" : "";
+        item.status === "Compressing..." ? "run"
+        : item.status.startsWith("Done") ? "done"
+        : item.status === "Error" ? "err" : "";
       const div = document.createElement("div");
       div.className = "queue-item";
       div.innerHTML = `
         <span class="q-name" title="${item.path}">${item.name}</span>
-        <span class="q-size">${item.size_mb.toFixed(2)} Mo</span>
+        <span class="q-size">${item.size_mb.toFixed(2)} MB</span>
         <span class="q-status ${stClass}">${item.status}</span>
-        ${item.outputPath ? `<button class="h-btn qh-add" data-cmp title="Comparer avant/après">Comparer</button>` : ""}
-        <button class="q-remove" ${busy ? "disabled" : ""} title="Retirer">✕</button>`;
+        ${item.outputPath ? `<button class="h-btn qh-add" data-cmp title="Compare before/after">Compare</button>` : ""}
+        <button class="q-remove" ${busy ? "disabled" : ""} title="Remove">✕</button>`;
       const cmpBtn = div.querySelector("[data-cmp]");
       if (cmpBtn) cmpBtn.addEventListener("click", () => openCompare(item.path, item.outputPath));
       div.querySelector(".q-remove").addEventListener("click", () => {
@@ -540,7 +540,7 @@
   function updateCompressBtn() {
     $("btn-compress").disabled = busy || queue.length === 0;
     $("btn-compress").textContent =
-      queue.length > 1 ? `Compresser (${queue.length})` : "Compresser";
+      queue.length > 1 ? `Compress (${queue.length})` : "Compress";
   }
 
   function addItems(entries) {
@@ -548,7 +548,7 @@
     const known = new Set(queue.map((q) => q.path));
     entries.forEach((e) => {
       if (e && e.path && !known.has(e.path)) {
-        queue.push({ ...e, status: "En attente" });
+        queue.push({ ...e, status: "Pending" });
       }
     });
     renderQueue();
@@ -624,7 +624,7 @@
       $("result").classList.remove("visible");
       $("progress-fill").classList.add("indeterminate");
       $("progress-fill").style.width = "0%";
-      $("status-text").textContent = "Démarrage…";
+      $("status-text").textContent = "Starting…";
       $("batch-text").textContent = "";
     }
   }
@@ -632,13 +632,13 @@
   $("btn-compress").addEventListener("click", async () => {
     if (!queue.length || busy) return;
     const mb = parseFloat(String($("target-mb").value).replace(",", "."));
-    if (!mb || mb <= 0) { alert("Entrez une taille cible valide en Mo."); return; }
+    if (!mb || mb <= 0) { alert("Enter a valid target size in MB."); return; }
 
     const paths = queue.map((q) => q.path);
-    queue.forEach((q) => { q.status = "En attente"; });
+    queue.forEach((q) => { q.status = "Pending"; });
     const res = await api().compress_batch(paths, mb);
     if (!res || res.ok === false) {
-      alert("Erreur : " + ((res && res.error) || "inconnue"));
+      alert("Error: " + ((res && res.error) || "unknown"));
       renderQueue();
       updateCompressBtn();
       return;
@@ -653,7 +653,7 @@
   window.__bfBatchProgress = (i, total, name) => {
     $("progress-fill").classList.remove("indeterminate");
     $("progress-fill").style.width = `${Math.round(((i - 1) / total) * 100)}%`;
-    $("batch-text").textContent = `Fichier ${i} / ${total} — ${name}`;
+    $("batch-text").textContent = `File ${i} / ${total} — ${name}`;
   };
   window.__bfBatchItem = (path, status, outputPath) => {
     const item = queue.find((q) => q.path === path);
@@ -665,7 +665,7 @@
   };
   window.__bfBatchItemError = (path, msg) => {
     const item = queue.find((q) => q.path === path);
-    if (item) { item.status = "Erreur"; item.error = msg; renderQueue(); }
+    if (item) { item.status = "Error"; item.error = msg; renderQueue(); }
   };
   window.__bfBatchDone = (data) => {
     setBusy(false);
@@ -673,21 +673,21 @@
     $("progress-fill").classList.remove("indeterminate");
     $("progress-fill").style.width = "100%";
     $("batch-text").textContent =
-      `Terminé : ${data.done}/${data.total} fichier(s)` +
-      (data.errors ? ` — ${data.errors} erreur(s)` : "");
+      `Done: ${data.done}/${data.total} file(s)` +
+      (data.errors ? ` — ${data.errors} error(s)` : "");
     $("status-text").textContent = data.errors
-      ? `${data.errors} fichier(s) en erreur.`
-      : "Tous les fichiers ont été traités.";
+      ? `${data.errors} file(s) failed.`
+      : "All files have been processed.";
     $("result-weight").textContent = `${data.done}/${data.total}`;
-    $("result-detail").textContent = "fichiers compressés — voir l'onglet Historique";
+    $("result-detail").textContent = "files compressed — see the History tab";
     $("btn-open-folder").style.display = "none";
     $("result").classList.add("visible");
   };
 
   // ---------------- Historique ----------------
   function fmtSize(mb) {
-    if (mb >= 1024) return (mb / 1024).toFixed(2) + " Go";
-    return mb.toFixed(2) + " Mo";
+    if (mb >= 1024) return (mb / 1024).toFixed(2) + " GB";
+    return mb.toFixed(2) + " MB";
   }
 
   async function loadHistory() {
@@ -700,15 +700,15 @@
       (acc, h) => acc + Math.max(0, (h.original_size_mb || 0) - (h.compressed_size_mb || 0)), 0
     );
     summary.innerHTML = items && items.length
-      ? `<strong>${fmtSize(totalSaved)}</strong> économisés au total`
+      ? `<strong>${fmtSize(totalSaved)}</strong> saved in total`
       : "";
 
     if (!items || !items.length) {
-      list.innerHTML = '<div class="empty-state">Aucune compression enregistrée pour le moment.</div>';
+      list.innerHTML = '<div class="empty-state">No compressions recorded yet.</div>';
       return;
     }
     items.forEach((h) => {
-      const name = h.filename || h.name || "fichier";
+      const name = h.filename || h.name || "file";
       const orig = h.original_size_mb ?? h.original_mb ?? 0;
       const fin = h.compressed_size_mb ?? h.final_mb ?? 0;
       const saved = h.saved_percent ?? (orig > 0 ? Math.round((1 - fin / orig) * 100) : 0);
@@ -716,7 +716,7 @@
       const outPath = h.output_path || h.path || "";
 
       const ext = (name.split(".").pop() || "").toLowerCase();
-      const isVideo = ["mp4", "mov", "mkv", "avi", "webm"].includes(ext) || h.kind === "vidéo";
+      const isVideo = ["mp4", "mov", "mkv", "avi", "webm"].includes(ext) || h.kind === "video";
       const div = document.createElement("div");
       div.className = "history-item";
       div.innerHTML = `
@@ -724,20 +724,20 @@
         <div class="h-info">
           <div class="h-name" title="${name}">${name}</div>
           <div class="h-sizes">
-            <span class="before">${orig.toFixed(2)} Mo</span>
+            <span class="before">${orig.toFixed(2)} MB</span>
             <span class="arrow">→</span>
-            <span class="after">${fin.toFixed(2)} Mo</span>
+            <span class="after">${fin.toFixed(2)} MB</span>
           </div>
           <div class="h-meta">${h.date || ""}</div>
         </div>
         <div class="h-badge ${exists ? "" : "missing"}">
-          ${exists ? "-" + saved + "%" : "Fichier introuvable"}
+          ${exists ? "-" + saved + "%" : "File not found"}
         </div>
         <div class="h-actions">
-          <button class="h-btn" data-act="open" ${exists ? "" : "disabled"}>Ouvrir</button>
-          <button class="h-btn" data-act="folder" ${exists ? "" : "disabled"}>Dossier</button>
+          <button class="h-btn" data-act="open" ${exists ? "" : "disabled"}>Open</button>
+          <button class="h-btn" data-act="folder" ${exists ? "" : "disabled"}>Folder</button>
           ${exists && h.resolved_output && h.original_path
-            ? `<button class="h-btn" data-act="cmp">Comparer</button>` : ""}
+            ? `<button class="h-btn" data-act="cmp">Compare</button>` : ""}
         </div>`;
       div.querySelector('[data-act="open"]').addEventListener("click", () => api().open_file(outPath));
       div.querySelector('[data-act="folder"]').addEventListener("click", () =>
@@ -825,7 +825,7 @@
       $("compare-loading").style.display = "none";
       const err = $("compare-error");
       err.style.display = "";
-      err.textContent = "Impossible de générer l'aperçu : " + ((res && res.error) || "erreur inconnue");
+      err.textContent = "Could not generate the preview: " + ((res && res.error) || "unknown error");
       return;
     }
     origImg.src = res.original;
